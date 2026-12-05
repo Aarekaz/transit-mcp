@@ -40,6 +40,10 @@ export interface StaticSourcePolicy {
   minRebuildSeconds?: number;
   /** Optional publisher tables left out of every build (never edited), with the reason. */
   exclude?: { files: string[]; reason: string };
+  /** Until this instant the cron fetches nothing for the feed and keeps building from the
+   * archive it already has, rewindowing it as usual. For a publisher whose schedule and live
+   * feed switch on different days: the schedule must not move before the live feed does. */
+  holdUntil?: { until: string; reason: string };
 }
 
 const policies: readonly StaticSourcePolicy[] = [
@@ -51,7 +55,8 @@ const policies: readonly StaticSourcePolicy[] = [
   // The bus archive answers If-None-Match. An hour of peak Metrobus service is about 3 MB.
   { coverageId: 'dc', feedId: 'wmata_bus', url: 'https://api.wmata.com/gtfs/bus-gtfs-static.zip',
     auth: { kind: 'header', header: 'api_key', secretEnv: 'WMATA_API_KEY' },
-    conditional: true, checkIntervalSeconds: 6 * 3600, windowDays: 7, maxArchiveBytes: 64_000_000, bandSeconds: 3600, splitByBand: true },
+    conditional: true, checkIntervalSeconds: 6 * 3600, windowDays: 7, maxArchiveBytes: 64_000_000, bandSeconds: 3600, splitByBand: true,
+    holdUntil: { until: '2026-12-09T05:00:00Z', reason: 'WMATA renumbers every Metrobus stop: the schedule with new stop IDs is published Sun Dec 6 at 3 PM ET, but GTFS-RT keeps the old IDs until 12 AM ET Wed Dec 9. Remove after the switch.' } },
   { coverageId: 'nyc', feedId: 'mta_subway', url: 'https://rrgtfsfeeds.s3.amazonaws.com/gtfs_supplemented.zip',
     auth: { kind: 'none' },
     // MTA republishes planned service changes about hourly. A rebuild is about 140 s of CPU,

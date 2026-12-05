@@ -414,6 +414,32 @@ describe('edge refresh workflow', () => {
     expect(JSON.stringify(await (await db.bucket.get(sourceKeys('sfbay').state))!.json())).not.toContain('secret-token');
   });
 
+  it('holds the Metrobus schedule on the archive it has until WMATA\'s live feed switches stop IDs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-08T12:00:00Z'));
+    const db = memoryStorage(), keys = sourceKeys('dc', 'wmata_bus'), held = 'a'.repeat(64), created: string[] = [];
+    await db.bucket.put(keys.state, JSON.stringify({ sha256: held, retrievedAt: '2026-12-05T12:00:00Z', checkedAt: 0 }));
+    const env = { TRANSIT_ARTIFACTS: db.bucket, TRANSIT_COVERAGE_MODES: '{"dc":"on"}', WMATA_API_KEY: 'k',
+      TRANSIT_REFRESH: { create: async (options: { id: string }) => {
+        if (created.includes(options.id)) throw new Error('instance already exists');
+        created.push(options.id);
+      }, get: async () => ({ status: async () => ({ status: 'running' }), restart: async () => {} }) } } as unknown as Env;
+    const busRequests = () => requests.filter(url => url.includes('bus-gtfs-static')).length, requests: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => { const url = String(input instanceof Request ? input.url : input); requests.push(url); return new Response(null, { status: url.includes('bus-gtfs-static') ? 304 : 503 }); });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Held: no request for the new archive, but the archive it has is still built.
+    await checkStaticSources(env, Date.now());
+    expect(busRequests()).toBe(0);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('schedule_source_held'));
+    expect(created).toEqual([`refresh-dc-wmata_bus-${held.slice(0, 32)}`]);
+    await checkStaticSources(env, Date.parse('2026-12-09T04:00:00Z'));
+    expect(busRequests()).toBe(0);
+    // The hold ends at midnight Eastern: the next tick fetches, inside the six-hour interval.
+    await checkStaticSources(env, Date.parse('2026-12-09T05:05:00Z'));
+    expect(busRequests()).toBe(1);
+    await checkStaticSources(env, Date.parse('2026-12-09T05:10:00Z'));
+    expect(busRequests()).toBe(1);
+  });
+
   it('checks sources cheaply: conditional requests, one refresh per new archive', async () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(NOW));
     const db = memoryStorage(), archive = await zip(NYC_FILES as Record<string, string>), hash = await sha256(archive);
