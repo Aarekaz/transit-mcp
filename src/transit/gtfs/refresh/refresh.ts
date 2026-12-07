@@ -124,7 +124,8 @@ export async function runRefresh(env: Env, params: RefreshParams, step: StepRunn
     // inflating and parsing the whole table once per day.
     const entry = readZipDirectory(bytes).get('stop_times.txt')!, inflated = zipEntryStream(bytes, entry);
     await bucket.put(work.stopTimes, typeof FixedLengthStream === 'function' ? inflated.pipeThrough(new FixedLengthStream(entry.size)) : new Uint8Array(await new Response(inflated).arrayBuffer()));
-    await bucket.put(work.ranges, JSON.stringify({ header: stopTimes.header, size: stopTimes.size, tripRanges: stopTimes.tripRanges, tripStarts: stopTimes.tripStarts }));
+    // Split feeds read band objects, never byte ranges: every later step would parse them for nothing.
+    await bucket.put(work.ranges, JSON.stringify({ header: stopTimes.header, size: stopTimes.size, tripRanges: policy.splitByBand ? {} : stopTimes.tripRanges, tripStarts: stopTimes.tripStarts }));
     if (policy.splitByBand) await bucket.put(work.text, JSON.stringify(await archiveText(bytes, source)));
     return { ...result, bands: policy.splitByBand ? startBands(stopTimes.tripStarts, bandSeconds) : [] };
   });
@@ -185,7 +186,9 @@ export async function runRefresh(env: Env, params: RefreshParams, step: StepRunn
   const decision = await step.do('guard', async () => {
     const state = await readJson<SourceState>(bucket, keys.state);
     // A newer archive arrived while this one was building; its own run publishes.
-    if (state?.sha256 && state.sha256 !== params.archiveSha256) return { publish: false, outcome: 'superseded' as const, reasons: [] as string[] };
+    // Not while held: the source state may already name an archive the hold keeps unbuilt.
+    const holding = !!policy.holdUntil && Date.now() < Date.parse(policy.holdUntil.until);
+    if (!holding && state?.sha256 && state.sha256 !== params.archiveSha256) return { publish: false, outcome: 'superseded' as const, reasons: [] as string[] };
     const pointer = await store.pointer();
     const previous = feedStats(pointer ? await readJson<VersionStats>(bucket, keys.stats(pointer.current)) : null, policy.coverageId, policy.feedId);
     const reasons = guardRefresh(previous, stats);
@@ -448,21 +451,28 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
       // publisher leaves unchanged must still be rebuilt before that window runs out.
       const today = new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
       const windowEnd = published?.manifest.shards.filter(shard => shard.feedId === policy.feedId).reduce((end, shard) => shard.window.endDate > end ? shard.window.endDate : end, '');
-      const rewindow = publishedArchive === next.sha256 && !!windowEnd && daysBetween(today, windowEnd) < Math.ceil(policy.windowDays / 2);
-      if (policy.build !== 'offline' && next.sha256 && next.retrievedAt && (publishedArchive !== next.sha256 || rewindow) &&
-        !await deferFarChange(bucket, policy, published, publishedArchive, next, now)) {
+      // While held, only the published archive is built (rewindowed as usual), even when a
+      // newer one was fetched before the hold was deployed.
+      const pinned = held && publishedArchive && publishedSource ? { sha256: publishedArchive, retrievedAt: publishedSource.retrievedAt } : undefined;
+      const target = pinned ?? { sha256: next.sha256, retrievedAt: next.retrievedAt };
+      const rewindow = publishedArchive === target.sha256 && !!windowEnd && daysBetween(today, windowEnd) < Math.ceil(policy.windowDays / 2);
+      if (policy.build !== 'offline' && target.sha256 && target.retrievedAt && (publishedArchive !== target.sha256 || rewindow) &&
+        (held || !await deferFarChange(bucket, policy, published, publishedArchive, next, now))) {
         // Instance IDs from before coverages held several feeds stay valid for the primary feed;
-        // a rebuild of the same archive is one instance per day.
-        const id = `refresh-${policy.coverageId}-${primary ? '' : `${policy.feedId}-`}${next.sha256.slice(0, 32)}${rewindow ? `-w${today}` : ''}`;
+        // a rebuild of the same archive is one instance per day. After a hold, builds take new
+        // instances: one that failed before the hold is never restarted on the code it ran.
+        const afterHold = policy.holdUntil && !held ? `-h${policy.holdUntil.until.slice(0, 10).replaceAll('-', '')}` : '';
+        const id = `refresh-${policy.coverageId}-${primary ? '' : `${policy.feedId}-`}${target.sha256.slice(0, 32)}${rewindow ? `-w${today}` : ''}${afterHold}`;
         try {
-          await workflow.create({ id, params: { coverageId: policy.coverageId, feedId: policy.feedId, archiveSha256: next.sha256, retrievedAt: next.retrievedAt } satisfies RefreshParams });
+          await workflow.create({ id, params: { coverageId: policy.coverageId, feedId: policy.feedId, archiveSha256: target.sha256, retrievedAt: target.retrievedAt } satisfies RefreshParams });
           console.info(JSON.stringify({ event: 'schedule_refresh_started', coverage: policy.coverageId, feed: policy.feedId, id }));
         } catch (error) {
           if (!(error instanceof Error && /already exists|exists/i.test(error.message))) throw error;
           // One instance per archive. A run that failed (not one that is running, waiting or
           // decided not to publish) is restarted a bounded number of times.
           const instance = await workflow.get(id), { status } = await instance.status();
-          if ((status === 'errored' || status === 'terminated') && (next.restarts ?? 0) < MAX_REFRESH_RESTARTS) {
+          // Restarts are counted in the source state, so only for the archive it names.
+          if ((status === 'errored' || status === 'terminated') && !pinned && (next.restarts ?? 0) < MAX_REFRESH_RESTARTS) {
             await instance.restart();
             next = { ...next, restarts: (next.restarts ?? 0) + 1 };
             await bucket.put(keys.state, encode(next));

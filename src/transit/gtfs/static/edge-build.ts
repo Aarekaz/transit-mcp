@@ -109,13 +109,25 @@ export async function feedIdentity(archive: Uint8Array, source: EdgeSource): Pro
  * published window (yesterday, for overnight service, through windowDays ahead). */
 export async function scanArchive(archive: Uint8Array, source: EdgeSource, windowDays: number, now: number): Promise<ScanResult> {
   const { stopTimes, text } = await open(archive, source);
-  const trips = parseGtfsCsv(text['trips.txt']!), stops = parseGtfsCsv(text['stops.txt']!);
+  // Streamed: only trip -> route is kept. Parsing the whole table into row objects held every
+  // trip twice, and WMATA's December bus feed (33-character trip IDs) exceeded the step's memory.
   const tripRoutes = new Map<string, string>();
-  for (const trip of trips) {
-    if (!trip.trip_id || !trip.route_id) throw new Error('Missing trip identity');
-    if (tripRoutes.has(trip.trip_id)) throw new Error('duplicate trip_id');
-    tripRoutes.set(trip.trip_id, trip.route_id);
+  let tripColumns: string[] | undefined, tripIdColumn = -1, routeIdColumn = -1;
+  for await (const raw of csvRecords(new Blob([text['trips.txt']!]).stream())) {
+    const fields = parseCsvRecord(raw);
+    if (!tripColumns) {
+      tripColumns = fields;
+      if (new Set(fields).size !== fields.length) throw new Error('Duplicate GTFS header');
+      tripIdColumn = fields.indexOf('trip_id'); routeIdColumn = fields.indexOf('route_id');
+      continue;
+    }
+    if (fields.length !== tripColumns.length) throw new Error(`GTFS row ${tripRoutes.size + 2} has ${fields.length} columns; expected ${tripColumns.length}`);
+    const tripId = fields[tripIdColumn], routeId = fields[routeIdColumn];
+    if (!tripId || !routeId) throw new Error('Missing trip identity');
+    if (tripRoutes.has(tripId)) throw new Error('duplicate trip_id');
+    tripRoutes.set(tripId, routeId);
   }
+  const stops = parseGtfsCsv(text['stops.txt']!);
   const parents = new Map(stops.map(stop => [stop.stop_id!, stop.parent_station ?? '']));
   // Thousands of distinct stops and routes across millions of rows: format each once.
   const refs = new Map<string, TransitRef>();
