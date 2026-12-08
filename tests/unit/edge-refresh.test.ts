@@ -7,7 +7,7 @@ import { partitionSchedule } from '../../src/transit/gtfs/static/partition';
 import { sha256 } from '../../src/transit/gtfs/static/shards';
 import { readZipDirectory, zipEntryText } from '../../src/transit/gtfs/static/zip';
 import { StaticArtifactStore } from '../../src/transit/gtfs/realtime/snapshot-store';
-import { BAND_SECONDS, checkStaticSources, guardRefresh, rollForwardSchedules, runRefresh, sourceKeys, type StepRunner } from '../../src/transit/gtfs/refresh/refresh';
+import { BAND_SECONDS, checkStaticSources, guardRefresh, rollForwardSchedules, runRefresh, sourceKeys, type RefreshParams, type StepRunner } from '../../src/transit/gtfs/refresh/refresh';
 import { bandedArtifact } from '../helpers/dc-nyc-realtime';
 import type { Env } from '../../src/types';
 import { DC_FILES, NOW, NYC_FILES } from '../helpers/dc-nyc-realtime';
@@ -412,6 +412,80 @@ describe('edge refresh workflow', () => {
     // A reviewed offline build publishes SF; the cron never starts an edge build.
     expect(created).toEqual([]);
     expect(JSON.stringify(await (await db.bucket.get(sourceKeys('sfbay').state))!.json())).not.toContain('secret-token');
+  });
+
+  it('holds the Metrobus schedule on the archive it has until WMATA\'s live feed switches stop IDs', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-08T12:00:00Z'));
+    const db = memoryStorage(), keys = sourceKeys('dc', 'wmata_bus'), held = 'a'.repeat(64), created: string[] = [];
+    await db.bucket.put(keys.state, JSON.stringify({ sha256: held, retrievedAt: '2026-12-05T12:00:00Z', checkedAt: 0 }));
+    const env = { TRANSIT_ARTIFACTS: db.bucket, TRANSIT_COVERAGE_MODES: '{"dc":"on"}', WMATA_API_KEY: 'k',
+      TRANSIT_REFRESH: { create: async (options: { id: string }) => {
+        if (created.includes(options.id)) throw new Error('instance already exists');
+        created.push(options.id);
+      }, get: async () => ({ status: async () => ({ status: 'running' }), restart: async () => {} }) } } as unknown as Env;
+    const busRequests = () => requests.filter(url => url.includes('bus-gtfs-static')).length, requests: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => { const url = String(input instanceof Request ? input.url : input); requests.push(url); return new Response(null, { status: url.includes('bus-gtfs-static') ? 304 : 503 }); });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Held: no request for the new archive, but the archive it has is still built.
+    await checkStaticSources(env, Date.now());
+    expect(busRequests()).toBe(0);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('schedule_source_held'));
+    expect(created).toEqual([`refresh-dc-wmata_bus-${held.slice(0, 32)}`]);
+    await checkStaticSources(env, Date.parse('2026-12-09T04:00:00Z'));
+    expect(busRequests()).toBe(0);
+    // The hold ends at midnight Eastern: the next tick fetches, inside the six-hour interval.
+    await checkStaticSources(env, Date.parse('2026-12-09T05:05:00Z'));
+    expect(busRequests()).toBe(1);
+    await checkStaticSources(env, Date.parse('2026-12-09T05:10:00Z'));
+    expect(busRequests()).toBe(1);
+  });
+
+  it('keeps building the published Metrobus archive through the hold, though a newer one was fetched first', async () => {
+    // Production on Dec 7: the archive with renumbered stops was fetched Sunday, before the hold
+    // was deployed, and its build failed; the timetable published Dec 3 is still current.
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-03T17:00:00Z'));
+    const bus = (trip: string) => ({
+      'agency.txt': 'agency_id,agency_name,agency_url,agency_timezone\n1,WMATA,https://www.wmata.com,America/New_York\n',
+      'stops.txt': 'stop_id,stop_name,stop_lat,stop_lon\nB1,Connecticut Av NW+Dupont Cir,38.90990,-77.04410\nB2,Wisconsin Av NW+M St NW,38.90510,-77.06240\n',
+      'routes.txt': 'route_id,agency_id,route_short_name,route_long_name,route_type\nD80,1,D80,Union Station,3\n',
+      'trips.txt': `route_id,service_id,trip_id,trip_headsign\nD80,Daily,${trip},South\n`,
+      'stop_times.txt': `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${trip},09:03:00,09:03:00,B1,1\n${trip},09:15:00,09:15:00,B2,2\n`,
+      'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nDaily,1,1,1,1,1,1,1,20261201,20261231\n',
+    });
+    const db = memoryStorage(), keys = sourceKeys('dc', 'wmata_bus');
+    const [before, after] = await Promise.all([zip(bus('9001')), zip(bus('13403684-B_2609-RMK_AF-Weekday-03'))]);
+    const [old, renumbered] = await Promise.all([sha256(before), sha256(after)]);
+    await db.bucket.put(keys.archive(old), before); await db.bucket.put(keys.archive(renumbered), after);
+    const env = { TRANSIT_ARTIFACTS: db.bucket, TRANSIT_COVERAGE_MODES: '{"dc":"on"}', WMATA_API_KEY: 'k' } as unknown as Env;
+    await db.bucket.put(keys.state, JSON.stringify({ sha256: old, checkedAt: Date.now(), retrievedAt: '2026-10-20T02:45:33Z' }));
+    expect((await runRefresh(env, { coverageId: 'dc', feedId: 'wmata_bus', archiveSha256: old, retrievedAt: '2026-10-20T02:45:33Z' }, steps())).outcome).toBe('published');
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
+    await db.bucket.put(keys.state, JSON.stringify({ sha256: renumbered, etag: '"dec"', checkedAt: Date.parse('2026-12-07T03:05:33Z'), retrievedAt: '2026-12-07T03:05:33Z' }));
+    const created: { id: string; params: RefreshParams }[] = [];
+    const cron = { ...env, TRANSIT_REFRESH: { create: async (options: { id: string; params: RefreshParams }) => {
+      if (created.some(item => item.id === options.id)) throw new Error('instance already exists');
+      created.push(options);
+    }, get: async () => ({ status: async () => ({ status: 'running' }), restart: async () => {} }) } } as unknown as Env;
+    const requests: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => { const url = String(input instanceof Request ? input.url : input); requests.push(url); return new Response(null, { status: url.includes('bus-gtfs-static') ? 304 : 503 }); });
+    vi.spyOn(console, 'info').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Held: no request, and under half the published window left, so the published archive is rebuilt.
+    await checkStaticSources(cron, Date.now());
+    expect(requests.filter(url => url.includes('bus-gtfs-static'))).toEqual([]);
+    expect(created).toEqual([{ id: `refresh-dc-wmata_bus-${old.slice(0, 32)}-w20261207`, params: { coverageId: 'dc', feedId: 'wmata_bus', archiveSha256: old, retrievedAt: '2026-10-20T02:45:33Z' } }]);
+    // That build publishes, though the source state names the newer archive.
+    const rebuilt = await runRefresh(env, created[0]!.params, steps());
+    expect(rebuilt.outcome).toBe('published');
+    const manifest = (await new StaticArtifactStore(db.bucket, 'dc').read(rebuilt.artifactVersion!)).manifest;
+    expect(manifest.sources.find(source => source.feedId === 'wmata_bus')?.archiveSha256).toBe(old);
+    expect(manifest.shards.some(shard => shard.window.endDate >= '20261209')).toBe(true);
+    // Midnight Eastern: the hold ends, the source is checked at once and the newer archive is
+    // built in a new instance, never a restart of the one that failed before the hold.
+    await checkStaticSources(cron, Date.parse('2026-12-09T05:05:00Z'));
+    expect(requests.filter(url => url.includes('bus-gtfs-static'))).toHaveLength(1);
+    expect(created.slice(1)).toEqual([{ id: `refresh-dc-wmata_bus-${renumbered.slice(0, 32)}-h20261209`, params: { coverageId: 'dc', feedId: 'wmata_bus', archiveSha256: renumbered, retrievedAt: '2026-12-07T03:05:33Z' } }]);
+    vi.setSystemTime(new Date('2026-12-09T05:10:00Z'));
+    expect((await runRefresh(env, created[1]!.params, steps())).outcome).toBe('published');
   });
 
   it('checks sources cheaply: conditional requests, one refresh per new archive', async () => {
