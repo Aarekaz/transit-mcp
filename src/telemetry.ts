@@ -50,7 +50,7 @@ export const TELEMETRY_TOOLS = [
   'get_station_transfers', 'get_incidents', 'get_elevator_incidents', 'get_route_info',
   'get_train_positions', 'get_bus_predictions', 'get_bus_routes', 'get_bus_stops', 'get_bus_positions',
 ] as const;
-export const TELEMETRY_CLIENTS = ['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai', 'transit-prompt-evals'] as const;
+export const TELEMETRY_CLIENTS = ['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai', 'transit-prompt-evals', 'transit-homepage'] as const;
 export const TELEMETRY_ENVIRONMENTS = ['production', 'preview', 'development', 'test'] as const;
 export function telemetryCategory(value: unknown, allowed: readonly string[]): string {
   return typeof value === 'string' && allowed.includes(value) ? value : 'unclassified';

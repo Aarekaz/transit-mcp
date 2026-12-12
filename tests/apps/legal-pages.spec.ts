@@ -38,7 +38,7 @@ const workerOrigin = 'http://127.0.0.1:4179';
 mkdirSync(screenshotDir, { recursive: true });
 
 const internalRouteExpectations = {
-  '/': { contentType: 'text/html', body: /Plug your LLM into transit/i },
+  '/': { contentType: 'text/html', body: /<title>Transit MCP · New York, Washington DC and the SF Bay Area/i },
   '/docs/': { contentType: 'text/html', body: /Connect any MCP client/i },
   '/privacy/': { contentType: 'text/html', body: /Privacy, in plain language/i },
   '/terms/': { contentType: 'text/html', body: /Terms of Use/i },
@@ -109,15 +109,18 @@ async function validateInternalAnchors(page: Page, request: APIRequestContext): 
     }
     if (!href.startsWith('/')) continue;
 
-    const expectation = internalRouteExpectations[href as keyof typeof internalRouteExpectations];
+    const { pathname, hash } = new URL(href, workerOrigin);
+    const expectation = internalRouteExpectations[pathname as keyof typeof internalRouteExpectations];
     expect(expectation, `${href} has an explicit route contract`).toBeDefined();
     if (!expectation) continue;
 
-    const response = await request.get(`${workerOrigin}${href}`);
+    const response = await request.get(`${workerOrigin}${pathname}`);
     expect(response.status(), `${href} status`).toBe(200);
-    expect(response.url(), `${href} remains canonical`).toBe(`${workerOrigin}${href}`);
+    expect(response.url(), `${href} remains canonical`).toBe(`${workerOrigin}${pathname}`);
     expect(response.headers()['content-type'], `${href} content type`).toContain(expectation.contentType);
-    expect(await response.text(), `${href} content`).toMatch(expectation.body);
+    const body = await response.text();
+    expect(body, `${href} content`).toMatch(expectation.body);
+    if (hash) expect(body, `${href} fragment exists`).toContain(`id="${hash.slice(1)}"`);
   }
 }
 

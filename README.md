@@ -114,6 +114,8 @@ bun run dev
 
 Use the checked-in loopback origin, hostname allowlists, and `ENVIRONMENT=development` values together. Keep `.dev.vars` out of source control. Production and preview use their own origins, allowlists, state keys, WMATA and 511 keys, artifact buckets, and `MCP_RATE_LIMITER` bindings.
 
+To preview just the landing page, run `bun scripts/preview-landing.mjs` and open [localhost on port 4177](http://127.0.0.1:4177/). The preview sends fixed queries to the public Transit MCP service as you explore the three cities. It needs no local keys or feed snapshots.
+
 Before an approved deployment, run only dry-runs:
 
 ```bash

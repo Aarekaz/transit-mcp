@@ -7,7 +7,7 @@ const workerStateDirectory = join(tmpdir(), 'metro-mcp-playwright-worker-state')
 
 export default defineConfig({
   testDir: './tests/apps',
-  testMatch: ['transit-board.spec.ts', 'legal-pages.spec.ts'],
+  testMatch: ['transit-board.spec.ts', 'legal-pages.spec.ts', 'landing-page.spec.ts'],
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
