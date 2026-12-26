@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { partitionSchedule } from '../../src/transit/gtfs/static/partition';
 import { parseGtfsCsv } from '../../src/transit/gtfs/static/csv';
 import { parseGtfsTime } from '../../src/transit/gtfs/static/time';
 import { encodeTransitId, transitResourceUri } from '../../src/regions/ids';
@@ -191,6 +192,23 @@ describe('coverage-neutral schedule compilation', () => {
     expect(result.shard.stops.some(s => s.providerId === 'N')).toBe(true);
     expect(result.manifest.sources[0]).toMatchObject({ feedId: 'sf511', url: 'https://511.org/open-data/transit', retrievedAt: '2026-10-17T00:00:00Z', feedInfo: [{ feed_version: 'october', feed_start_date: '20261001', feed_end_date: '20261031' }] });
     expect(result.manifest.sources[0]!.sha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('matches the original source identity and writes the same hourly bands without retaining them', async () => {
+    const input = scheduleInput();
+    input.files['frequencies.txt'] = '';
+    input.files['transfers.txt'] = '';
+    const tables = Object.fromEntries(Object.entries(input.files).map(([name, csv]) =>
+      [name, parseGtfsCsv(csv).map(shards.canonicalJson).sort().map(row => JSON.parse(row))]));
+    const expected = await shards.sha256(new TextEncoder().encode(shards.canonicalJson(tables)));
+    const compiled = await compiler.compileSchedule(input);
+    expect(compiled.shard.source.sha256).toBe(expected);
+    const retained = await partitionSchedule(compiled, 3600);
+    const written: typeof retained.objects = [];
+    const streamed = await partitionSchedule(compiled, 3600, { writeBand: async (key, bytes) => { written.push({ key, bytes }); } });
+    expect(streamed.shards).toHaveLength(0);
+    expect([...written, ...streamed.objects]).toEqual(retained.objects);
+    expect(streamed.manifest).toEqual(retained.manifest);
   });
 
   it('produces identical bytes and keys despite GTFS row and column ordering', async () => {

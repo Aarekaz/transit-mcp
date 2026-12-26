@@ -33,6 +33,9 @@ jobs:
           java-version: '21'
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Validate 511, stage the timetable and verify live trips
-        run: bun scripts/refresh-sfbay.ts
+        run: |
+          free -h
+          df -h "$RUNNER_TEMP"
+          /usr/bin/time -v bun scripts/refresh-sfbay.ts
         env:
           REBUILD: ${{ inputs.rebuild || false }}

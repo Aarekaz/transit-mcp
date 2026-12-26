@@ -31,6 +31,8 @@ export interface PartitionOptions {
    * agencyGrouping). Each group carries only the stops, walkways and transfers its own
    * trips reach. */
   agencyGroups?: number;
+  /** The offline builder can flush each band to disk and retain only its descriptor. */
+  writeBand?: (key: string, bytes: Uint8Array) => Promise<void>;
 }
 
 /** Modes of agencies that form a region's backbone: every journey may use them. */
@@ -120,8 +122,11 @@ export async function partitionSchedule(compiled: CompiledSchedule, bandSeconds:
         ...group && groupScope(shard, group.agencies, trips) };
       const bytes = encodeScheduleShard(part), hash = await sha256(bytes);
       const key = `${prefix}/${date}/${String(bandStart).padStart(6, '0')}/${hash}.bin`;
-      objects.push({ key, bytes });
-      shards.push(part);
+      if (options.writeBand) await options.writeBand(key, bytes);
+      else {
+        objects.push({ key, bytes });
+        shards.push(part);
+      }
       descriptors.push({ feedId: shard.feedId, window: part.window, maxStopTimeSeconds: shard.maxStopTimeSeconds, timeRange, key, sha256: hash, byteLength: bytes.length,
         ...(group ? { agencyRefs: group.refs } : {}) });
     }

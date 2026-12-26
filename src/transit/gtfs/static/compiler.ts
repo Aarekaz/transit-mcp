@@ -1,4 +1,5 @@
-import { parseGtfsCsv, type GtfsCsvRow } from './csv';
+import { createHash } from 'node:crypto';
+import { gtfsRows, parseGtfsCsv, type GtfsCsvRow } from './csv';
 import { createStaticArtifact, type ArtifactRoute, type ArtifactStop, type StaticTransitArtifact } from './artifact';
 import { routeTypeToMode } from './modes';
 import { parseGtfsTime, parseServiceDate } from './time';
@@ -55,6 +56,27 @@ export function unusedInputs(archiveFiles: readonly string[], ignoredFields: rea
   return new Set([...archiveFiles.filter(file => !compiled.has(file)), ...UNREAD_FIELDS, ...ignoredFields]);
 }
 
+// The same canonical JSON as the original whole-table hash, without constructing
+// another array of 3.7 million row objects or a single multi-gigabyte string.
+function sourceDigest(tables: Record<string, GtfsCsvRow[]>, stopTimes: string[]): string {
+  const hash = createHash('sha256').update('{');
+  const keys = [...Object.keys(tables), 'stop_times.txt'].sort();
+  for (const [index, key] of keys.entries()) {
+    if (index) hash.update(',');
+    hash.update(JSON.stringify(key) + ':');
+    if (key !== 'stop_times.txt') { hash.update(canonicalJson(tables[key])); continue; }
+    hash.update('[');
+    stopTimes.sort();
+    for (let start = 0; start < stopTimes.length; start += 1000) {
+      if (start) hash.update(',');
+      hash.update(stopTimes.slice(start, start + 1000).join(','));
+    }
+    hash.update(']');
+    stopTimes.length = 0;
+  }
+  return hash.update('}').digest('hex');
+}
+
 export async function compileSchedule(input: CompileScheduleInput): Promise<CompiledSchedule> {
   const { coverage, feedId, files, window } = input, ignoreBlocks = input.ignoredFields?.includes('trips.txt:block_id') ?? false;
   if (!coverage.feeds.some(feed => feed.id === feedId)) throw new Error('Unknown coverage feed');
@@ -74,8 +96,9 @@ export async function compileSchedule(input: CompileScheduleInput): Promise<Comp
   // Canonical row order makes the source hash and order-sensitive outputs deterministic.
   // Trips and stop times are re-ordered by trip reference and stop sequence below, so when
   // the feed identity is supplied (no hash to compute) their rows need no canonical sort.
-  const orderFree = new Set(input.identity ? ['trips.txt', 'stop_times.txt'] : []);
-  const tables = Object.fromEntries(Object.entries(files).map(([name, csv]) => [name, orderFree.has(name) ? parseGtfsCsv(csv) : parseGtfsCsv(csv)
+  const stopTimes: string[] = [];
+  const tables = Object.fromEntries(Object.entries(files).filter(([name]) => name !== 'stop_times.txt')
+    .map(([name, csv]) => [name, input.identity && name === 'trips.txt' ? parseGtfsCsv(csv) : parseGtfsCsv(csv)
     .map(row => [canonicalJson(row), row] as const).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row)]));
   const rows = (name: string) => tables[name] ?? [];
   const agencyRows = rows('agency.txt');
@@ -127,7 +150,8 @@ export async function compileSchedule(input: CompileScheduleInput): Promise<Comp
   }).sort((a, b) => a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
   const tripsByRef = new Map(trips.map(trip => [trip.ref, trip]));
   const stopRoutes: Record<TransitRef, TransitRef[]> = {};
-  for (const row of rows('stop_times.txt')) {
+  for (const row of gtfsRows(files['stop_times.txt'])) {
+    if (!input.identity) stopTimes.push(canonicalJson(row));
     const trip = tripsByRef.get(reference('trip', required(row, 'trip_id')))!;
     const stopRef = reference('stop', required(row, 'stop_id'));
     if (Boolean(row.arrival_time) !== Boolean(row.departure_time)) throw new Error('Incomplete stop time');
@@ -195,7 +219,7 @@ export async function compileSchedule(input: CompileScheduleInput): Promise<Comp
     signpostedAs: row.signposted_as ?? '', reversedSignpostedAs: row.reversed_signposted_as ?? '',
   }));
   const source = { feedId, url: url.href, retrievedAt: input.source.retrievedAt,
-    sha256: input.identity?.sha256 ?? await sha256(new TextEncoder().encode(canonicalJson(tables))), feedInfo: rows('feed_info.txt'),
+    sha256: input.identity?.sha256 ?? sourceDigest(tables, stopTimes), feedInfo: rows('feed_info.txt'),
     ...(input.identity?.archiveSha256 ? { archiveSha256: input.identity.archiveSha256 } : {}),
     ...(input.identity?.derivedFrom ? { derivedFrom: input.identity.derivedFrom } : {}),
     ...(anonymousAgencyId ? { anonymousAgencyRef: ref('agency', anonymousAgencyId) } : {}) };

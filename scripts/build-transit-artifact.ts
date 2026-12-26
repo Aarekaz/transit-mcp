@@ -83,7 +83,10 @@ for (const info of compiled.shard.source.feedInfo) {
 if (Date.parse(validator.validatedAt) < Date.parse(compiled.manifest.sources[0]!.retrievedAt)) throw new Error('Validator report predates source retrieval');
 const report = JSON.parse(reportJson);
 if (report.sourceSha256 !== undefined && report.sourceSha256 !== compiled.manifest.sources[0]!.sha256) throw new Error('Validator report input does not match this source');
-const partitioned = await partitionSchedule(compiled, bandSeconds, agencyGroups ? { agencyGroups } : {});
+const partitioned = await partitionSchedule(compiled, bandSeconds, {
+  ...(agencyGroups ? { agencyGroups } : {}),
+  writeBand: async (key, bytes) => { await Bun.write(join(outputDirectory, key), bytes); },
+});
 partitioned.manifest.validator = { ...validator, ...systemErrors };
 const mergeInto = process.env.TRANSIT_MERGE_INTO;
 const base = mergeInto ? await Bun.file(join(mergeInto, 'manifest.json')).json() : null;
@@ -105,6 +108,6 @@ const pending = join(outputDirectory, `.manifest-${crypto.randomUUID()}.tmp`);
 await Bun.write(pending, manifestBytes);
 await rename(pending, join(outputDirectory, 'manifest.json'));
 const largest = Math.max(...partitioned.manifest.shards.map(shard => shard.byteLength));
-console.info(JSON.stringify({ outputDirectory, coverage: coverage.id, feedId, feeds: manifest.sources.map(source => source.feedId), artifactVersion, manifestKey, objects: partitioned.objects.length + carried.length + 1,
+console.info(JSON.stringify({ outputDirectory, coverage: coverage.id, feedId, feeds: manifest.sources.map(source => source.feedId), artifactVersion, manifestKey, objects: partitioned.objects.length + partitioned.manifest.shards.length + carried.length + 1,
   shards: partitioned.manifest.shards.length, largestShardBytes: largest, stops: compiled.discovery.stops.length, routes: compiled.discovery.routes.length,
   trips: compiled.shard.trips.length, sourceSha256: compiled.shard.source.sha256, archiveSha256, validator: partitioned.manifest.validator }));

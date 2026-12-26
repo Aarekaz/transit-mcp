@@ -110,17 +110,18 @@ console.info('511 publication', artifactVersion, result.result);
 if (result.result === 'unchanged') process.exit(0);
 assert.equal(result.artifactVersion, artifactVersion);
 
-async function openTrip(departAt?: string) {
+async function publicTool(name: string, args: Record<string, unknown>) {
   const res = await fetch('https://transitmcp.com/mcp', { method: 'POST', signal: AbortSignal.timeout(40_000),
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'plan_trip', arguments: {
-      coverage: 'sfbay', origin: { query: 'SFO' }, destination: { query: 'Powell St' }, departAt,
-    } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
   const raw = await res.text();
   const reply = raw.startsWith('{') ? JSON.parse(raw) : raw.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6))).find(r => r.id === 1);
-  const plan = reply?.result?.structuredContent;
-  assert(plan?.itineraries?.length && plan.sources.some((s: { scheduleVersion: string }) => s.scheduleVersion === manifest.sources[0]!.sha256),
+  return reply?.result?.structuredContent;
+}
+async function openTrip(departAt: string) {
+  const plan = await publicTool('plan_trip', { coverage: 'sfbay', origin: { query: 'SFO' }, destination: { query: 'Powell St' }, departAt });
+  assert(plan?.itineraries?.[0]?.artifactVersion === artifactVersion && plan.sources.some((s: { scheduleVersion: string }) => s.scheduleVersion === manifest.sources[0]!.sha256),
     'Public SFO journey failed or cited another schedule');
   console.info('SFO to Powell St', plan.status, plan.itineraries[0].arrivalTime);
 }
@@ -130,6 +131,10 @@ const last = shiftServiceDate(today, 12);
 const midday = (day: string) => day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6) + 'T12:00:00-08:00';
 for (let attempt = 0; attempt < 18; attempt++) {
   try {
+    const board = await publicTool('get_departures', { coverage: 'sfbay', stop: 'SFO', limit: 6 });
+    assert(board?.sources?.some((s: { kind: string; scheduleVersion: string; ageSeconds: number | null }) =>
+      s.kind === 'trip_updates' && s.scheduleVersion === manifest.sources[0]!.sha256 && s.ageSeconds !== null && s.ageSeconds <= 180),
+      'Waiting for a fresh published 511 snapshot');
     await openTrip(midday(shiftServiceDate(today, 1)));
     await openTrip(midday(last));
     const check = await (await api('/confirm', { method: 'POST', headers: { 'if-match': artifactVersion } })).json();

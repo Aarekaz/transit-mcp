@@ -2,29 +2,28 @@ export type GtfsCsvRow = Record<string, string>;
 
 /** Minimal RFC 4180 parser with strict row width and header validation. */
 export function parseGtfsCsv(source: string): GtfsCsvRow[] {
+  return [...gtfsRows(source)];
+}
+
+export function* gtfsRows(source: string): Generator<GtfsCsvRow> {
   const rows = parseRows(source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source);
-  if (rows.length === 0) return [];
-
-  const headers = rows[0]!;
-  if (new Set(headers).size !== headers.length) {
-    throw new Error('Duplicate GTFS header');
+  const headers = rows.next().value;
+  if (!headers) return;
+  if (new Set(headers).size !== headers.length) throw new Error('Duplicate GTFS header');
+  let number = 1;
+  for (const row of rows) {
+    if (row.length === 1 && row[0] === '') continue;
+    number++;
+    if (row.length !== headers.length) throw new Error(`GTFS row ${number} has ${row.length} columns; expected ${headers.length}`);
+    yield Object.fromEntries(headers.map((header, column) => [header, row[column]!]));
   }
-
-  return rows.slice(1)
-    .filter(row => !(row.length === 1 && row[0] === ''))
-    .map((row, index) => {
-      if (row.length !== headers.length) {
-        throw new Error(`GTFS row ${index + 2} has ${row.length} columns; expected ${headers.length}`);
-      }
-      return Object.fromEntries(headers.map((header, column) => [header, row[column]!]));
-    });
 }
 
 /** Fields of one raw record, as produced by csvRecords. */
 export function parseCsvRecord(record: string): string[] {
   // Unquoted records (almost all GTFS rows) split identically without the state machine.
   if (!record.includes('"')) return record.split(',');
-  return parseRows(record)[0] ?? [''];
+  return parseRows(record).next().value ?? [''];
 }
 
 /** Streams raw CSV records (without terminators) from UTF-8 bytes. A record ends at a
@@ -100,8 +99,7 @@ function concat(left: Uint8Array, right: Uint8Array): Uint8Array {
   return bytes;
 }
 
-function parseRows(source: string): string[][] {
-  const rows: string[][] = [];
+function* parseRows(source: string): Generator<string[], void> {
   let row: string[] = [];
   let field = '';
   let quoted = false;
@@ -126,7 +124,7 @@ function parseRows(source: string): string[][] {
       field = '';
     } else if (char === '\n') {
       row.push(field);
-      rows.push(row);
+      yield row;
       row = [];
       field = '';
     } else if (char === '\r' && source[index + 1] === '\n') {
@@ -138,7 +136,6 @@ function parseRows(source: string): string[][] {
   if (quoted) throw new Error('Unterminated quoted GTFS field');
   if (field.length > 0 || row.length > 0) {
     row.push(field);
-    rows.push(row);
+    yield row;
   }
-  return rows;
 }
