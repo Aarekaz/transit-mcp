@@ -13,7 +13,7 @@ It covers:
 Nearly 100,000 requests served in the last 7 days.
 
 [![MCP](https://img.shields.io/badge/MCP-2026--07--28-blue)](https://modelcontextprotocol.io)
-[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.3.0-0f766e)](CHANGELOG.md)
+[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.3.1-0f766e)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange)](https://workers.cloudflare.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 

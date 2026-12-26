@@ -727,13 +727,14 @@ describe('global transit MCP boundary', () => {
       tripMatching: 'exact', undatedWindow: { startSeconds: now - 3600, endSeconds: now + 5400 }, renumberedStopSequences: true });
     const trip = matched.stopUpdates[0]!.tripInstanceRef!;
     const calls = [...matched.stopUpdates].reverse();
-    let age = 5, observed = false;
+    let age = 5, observed = false, otherVehicle = false;
     const reads: string[][] = [];
     f.env.REGION_FEED_HUB = { idFromName: () => 'hub', get: () => ({ fetch: async (url: string) => {
       const request = new URL(url), predictions = request.pathname === '/trip_updates';
       if (predictions) reads.push(request.searchParams.getAll('stop'));
       return Response.json({ version: f.version, producerTimestampSeconds: now - (predictions ? age : 0), receivedAtSeconds: now,
-        warnings: [], payload: predictions ? calls : observed ? [{ entityId: 'train', tripInstanceRef: trip, routeId: 'BA:Red-N', timestampSeconds: now, stopId: 'B', currentStatus: 'STOPPED_AT' }] : [] });
+        warnings: [], payload: predictions ? calls : observed ? [{ entityId: 'train', tripInstanceRef: trip, routeId: 'BA:Red-N', timestampSeconds: now, stopId: 'B', currentStatus: 'STOPPED_AT' }]
+          : otherVehicle ? [{ entityId: 'bus', routeId: 'R', timestampSeconds: now, stopId: 'B', currentStatus: 'STOPPED_AT' }] : [] });
     } }) } as unknown as DurableObjectNamespace;
     const vehicles = async (value: string) => (await call(f.env, 'get_vehicle_status', { ref: value })).result.structuredContent;
     const result = await vehicles(route);
@@ -744,6 +745,12 @@ describe('global transit MCP boundary', () => {
     expect((await vehicles(trip)).predictedStops).toEqual(result.predictedStops);
     expect((await vehicles(ref('stop', 'C'))).predictedStops).toMatchObject([{ stopName: 'Destination', predictedArrival: at('09:20:30') }]);
     expect(reads.at(-1)).toEqual(['C']);
+    otherVehicle = true;
+    expect(await vehicles(ref('stop', 'B'))).toMatchObject({
+      status: 'realtime', vehicles: [{ id: 'bus', routeRef: ref('route', 'R') }],
+      predictedStops: result.predictedStops, notice: expect.stringContaining('No observed BART'),
+    });
+    otherVehicle = false;
     expect((await vehicles(trip.replace('20261019', '20261020'))).predictedStops).toEqual([]);
     age = 181;
     expect(await vehicles(route)).toMatchObject({ status: 'unavailable', predictedStops: [], reasons: expect.arrayContaining(['REALTIME_STALE']) });
@@ -754,6 +761,7 @@ describe('global transit MCP boundary', () => {
     expect(await vehicles(ref('route', 'R'))).not.toHaveProperty('predictedStops');
     observed = true;
     expect(await vehicles(route)).toMatchObject({ status: 'realtime', vehicles: [{ id: 'train', stopStatus: 'stopped_at' }] });
+    expect(await vehicles(ref('stop', 'B'))).not.toHaveProperty('predictedStops');
     expect(reads).toHaveLength(before);
   });
 

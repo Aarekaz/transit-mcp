@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.3.1] - 2026-12-26
+
+### Fixed
+
+- A bus at a shared station such as SFO no longer hides BART stop predictions. The response keeps observed vehicles and predicted stops separate.
+
 ## [6.3.0] - 2026-12-26
 
 ### Added

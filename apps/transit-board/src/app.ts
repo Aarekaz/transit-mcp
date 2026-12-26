@@ -643,7 +643,7 @@ export async function createTransitBoardApp(
 
 export function createTransitBoardSdkApp(): App {
   return new App(
-    { name: 'Transit MCP Transit Board', version: '6.3.0' },
+    { name: 'Transit MCP Transit Board', version: '6.3.1' },
     { availableDisplayModes: ['inline', 'fullscreen'] },
     { autoResize: false, strict: true },
   );

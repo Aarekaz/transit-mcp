@@ -21,7 +21,7 @@ Example for a rider who needs step-free travel:
 {"coverage":"sfbay","origin":{"query":"SFO"},"destination":{"query":"Embarcadero"},"arriveBy":"2027-01-12T09:00:00-08:00","accessibility":"step_free","detail":"compact"}
 ```
 
-A BART `predictedStops` entry is a time estimate. When `vehicles` is empty, say the train's location is unavailable and give the next predicted stop if present. Never place a train on a map from predictions.
+A BART `predictedStops` entry is a time estimate. Without an observation for that train, say its location is unavailable and give the next predicted stop if present. Other vehicles at a shared station can be buses. Never place a train on a map from predictions.
 
 ## Choose and recheck
 

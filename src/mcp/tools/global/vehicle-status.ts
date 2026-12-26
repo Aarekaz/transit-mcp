@@ -97,14 +97,15 @@ export function registerVehicleStatusTool(server: McpServer, context: MetroMcpCo
     const sources = [...meta.sources, ...realtimeSource(data, feed, 'vehicle_positions', now)];
     // 511's regional position feed can be fresh for buses while BART supplies only trip updates.
     // Keep predictions separate from observations, even when the next call is seconds away.
-    if (!vehicles.length && parsed.coverage === 'sfbay' && parsed.feed === 'sf511' && index &&
+    if ((!vehicles.length || atStop) && parsed.coverage === 'sfbay' && parsed.feed === 'sf511' && index &&
         (parsed.kind !== 'trip' || parsed.id.startsWith('BA:'))) {
       const bart = routes.filter(route => route.mode === 'subway' && parseTransitRef(route.agencyRef)?.id === 'BA' &&
         (parsed.kind !== 'route' || route.ref === ref));
       const lines = new Set(bart.map(route => route.ref));
       const stops = new Map(index.stops.filter(stop => (!atStop || atStop.has(stop.providerId)) &&
         index.stopRoutes[stop.ref]?.some(line => lines.has(line))).map(stop => [stop.providerId, stop.ref]));
-      if (stops.size) {
+      // An observed bus at a shared station says nothing about its BART trains.
+      if (stops.size && !vehicles.some(vehicle => vehicle.routeRef && lines.has(vehicle.routeRef))) {
         const updates = await readFeed<NormalizedStopUpdate>(context, data, 'trip_updates', now, handler.mcpReq.signal,
           stops.size <= 200 ? [...stops.keys()] : [], [parsed.feed]);
         const next = new Map<string, { time: number; call: z.infer<typeof predictedStop> }>();
@@ -122,8 +123,10 @@ export function registerVehicleStatusTool(server: McpServer, context: MetroMcpCo
         const predictedStops = [...next.values()].sort((a, b) => a.time - b.time).slice(0, args.limit).map(entry => entry.call);
         const notice = 'No observed BART position is available. ' + (!predictedStops.length ? 'No current stop prediction is available either.'
           : atStop ? 'Times are estimates for this station.' : 'Each trip shows its next predicted stop. Its current location is unknown.');
-        return complete({ ...meta, sources: [...sources, ...realtimeSource(data, updates, 'trip_updates', now)], status: 'unavailable' as const,
-          reasons: [...new Set(['REALTIME_UNAVAILABLE' as const, ...feed.reasons, ...updates.reasons])], vehicles, notice, predictedStops });
+        const reasons = new Set([...feed.reasons, ...updates.reasons]);
+        if (!vehicles.length) reasons.add('REALTIME_UNAVAILABLE');
+        return complete({ ...meta, sources: [...sources, ...realtimeSource(data, updates, 'trip_updates', now)],
+          status: vehicles.length ? 'realtime' as const : 'unavailable' as const, reasons: [...reasons], vehicles, notice, predictedStops });
       }
     }
     const available = fresh && (parsed.kind !== 'trip' || vehicles.length > 0);

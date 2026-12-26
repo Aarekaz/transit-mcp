@@ -17,3 +17,7 @@ An attempted switch requires the previously read pointer to still be current. Th
 ## Release checks on December 26, 2026
 
 The [full workflow run](https://github.com/Aarekaz/transit-mcp/actions/runs/51995398502) verified 3,597 schedule files and 3,595 search files. It published the December 25 through January 7 window and matched 2,221 of 2,223 eligible trips. The existing archive still lacks January trips for seven smaller operators listed in the schedule readiness report.
+
+A [second full build](https://github.com/Aarekaz/transit-mcp/actions/runs/51996018810) exercised all four immutable upload types and confirmed version `61b78261` with 2,245 matches out of 2,248 eligible trips. The [ordinary check](https://github.com/Aarekaz/transit-mcp/actions/runs/51996546994) then skipped the unchanged archive. These runs used manual dispatch of the scheduled workflow. The independent rollback timer was deployed, and the rollback branches were exercised in tests.
+
+The [6.3.0 checks](https://github.com/Aarekaz/transit-mcp/actions/runs/51996168166) and all 15 production health checks passed. Background trips in DC, New York and SF Bay each produced three itineraries. An in-progress trip was cancelled and its ID stopped working after five minutes. A second SFO check caught a case outside the scheduled checks. An observed SamTrans 292 bus hid BART predictions. Version 6.3.1 keeps bus observations alongside train predictions at shared stations.
