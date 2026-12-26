@@ -3,7 +3,7 @@
  * fill in the placeholders below.
  *
  * The original DO migration is retained only as a rollback asset. The
- * stateless route does not declare a Durable Object binding.
+ * sessionless MCP route supports opt-in encrypted planning tasks.
  *
  * Secrets are not stored here. Set WMATA_API_KEY and a stable 32+ byte
  * MCP_REQUEST_STATE_KEY with `wrangler secret put` for production and
@@ -33,9 +33,20 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["MetroMcpAgent"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["RegionFeedHub"]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["JourneyTask"]
     }
   ],
 
+  "durable_objects": {
+    "bindings": [{ "name": "JOURNEY_TASKS", "class_name": "JourneyTask" }]
+  },
   "vars": {
     "MCP_PUBLIC_ORIGIN": "https://metro-mcp.anuragd.me",
     "MCP_ALLOWED_HOSTNAMES": "metro-mcp.anuragd.me",
@@ -55,6 +66,9 @@
     "preview": {
       // Bindings and vars do not inherit into named Wrangler environments.
       "routes": [],
+      "durable_objects": {
+        "bindings": [{ "name": "JOURNEY_TASKS", "class_name": "JourneyTask" }]
+      },
       "vars": {
         "MCP_PUBLIC_ORIGIN": "https://metro-mcp-preview.anuragd.me",
         "MCP_ALLOWED_HOSTNAMES": "metro-mcp-preview.anuragd.me",
@@ -84,7 +98,8 @@
       "enabled": true,
       "head_sampling_rate": 0.1,
       "persist": true,
-      "invocation_logs": true
+      // Automatic request logs can include the private task ID in Mcp-Name.
+      "invocation_logs": false
     },
     "traces": {
       "enabled": true,

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-26
+
+### Added
+
+- Modern MCP hosts can opt into background trip planning, poll a private task, listen for status updates or cancel it. Access expires after five minutes. Ordinary and legacy calls remain synchronous.
+- The conformance gate covers Tasks and the pending schema and HTTP header scenarios. A separate streaming check exercises task notifications.
+- When 511 has BART stop estimates without observed positions, vehicle status distinguishes the predictions from train locations.
+- The 511 workflow validates stored archives, compiles all 14 days, prebuilds the search index, checks live trip matching and restores the prior schedule on failure.
+
 ## [6.2.2] - 2026-12-26
 
 ### Fixed

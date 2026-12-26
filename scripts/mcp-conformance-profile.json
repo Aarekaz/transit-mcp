@@ -15,6 +15,186 @@
     "sep-2575-server-sends-prompts-list-changed-on-subscription",
     "sep-2575-server-sends-tools-list-changed-on-subscription"
   ],
+  "experimentalChecks": {
+    "tasks-lifecycle": [
+      ["tasks-sync-tool-call", "TasksSyncToolCall"],
+      ["sep-2663-result-type-task-on-create", "TasksServerTaskCreation"],
+      ["sep-2663-tasks-get-status-working", "TasksGetDuringWorking"],
+      ["sep-2663-tasks-get-status-completed", "TasksGetTerminalInlinedResult"],
+      ["sep-2663-tool-error-uses-completed-status", "TasksToolErrorCompletedIsError"],
+      ["sep-2663-tasks-get-status-failed", "TasksProtocolErrorFailedShape"],
+      ["sep-2663-cancel-ack-empty-result", "TasksCancelEmptyAck"],
+      ["tasks-cancel-terminal-idempotent-ack", "TasksCancelTerminalIdempotentAck"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-capability-negotiation": [
+      ["tasks-extension-advertised", "TasksExtensionAdvertised"],
+      ["sep-2663-tasks-methods-non-declaring", "TasksMethodsGatedWithoutExtension"],
+      ["sep-2663-server-rejects-undeclared-client", "TasksToolsCallWithoutExtensionSync"],
+      ["tasks-per-request-meta-opt-in", "TasksPerRequestMetaOptIn"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-wire-fields": [
+      ["tasks-wire-field-renames", "TasksWireFieldRenames"],
+      ["tasks-no-early-ttl-expiry", "TasksNoEarlyTtlExpiry"],
+      ["tasks-no-related-task-meta-on-inlined-result", "TasksNoRelatedTaskMetaOnInlinedResult"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-request-state-removal": [
+      ["tasks-create-result-no-request-state", "TasksCreateResultNoRequestState"],
+      ["tasks-get-detailed-no-request-state", "TasksGetDetailedNoRequestState"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-mrtr-input": [
+      ["sep-2663-tasks-get-status-input-required", "TasksMRTRInputRequestsOnTasksGet"],
+      ["tasks-mrtr-tasks-update-resumes", "TasksMRTRTasksUpdateResumes"],
+      ["tasks-mrtr-partial-fulfillment", "TasksMRTRPartialFulfillment"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-request-headers": [
+      ["tasks-headers-tolerate-mcp-method-on-tools-call", "TasksHeadersTolerateMcpMethodOnToolsCall"],
+      ["sep-2663-routing-headers-accepted-on-tasks-get", "Sep2663RoutingHeadersAcceptedOnTasksGet"],
+      ["tasks-headers-reject-mismatched-method", "TasksHeadersRejectMismatchedMethod"],
+      ["sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get", "Sep2663ServerRejectsMismatchedMcpNameOnTasksGet"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-dispatch-and-envelope": [
+      ["sep-2663-tasks-result-removed-method-not-found", "TasksRemovedTasksResult"],
+      ["tasks-removed-tasks-list", "TasksRemovedTasksList"],
+      ["tasks-server-directed-creation-no-hint", "TasksServerDirectedCreationNoHint"],
+      ["sep-2663-legacy-task-param-ignored", "TasksLegacyTaskParamIgnored"],
+      ["tasks-immediate-result-shortcut", "TasksImmediateResultShortcut"],
+      ["tasks-result-type-complete-on-non-task-responses", "TasksResultTypeCompleteOnNonTaskResponses"],
+      ["sep-2663-durable-create-strong-consistency", "TasksStrongConsistencyImmediateGet"],
+      ["sep-2663-tasks-get-invalid-task-id-32602", "TasksGetUnknownTaskIdRejected"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-status-notifications": [
+      ["tasks-status-notifications", "TasksStatusNotificationsScenario"]
+    ],
+    "tasks-required-task-error": [
+      ["sep-2663-server-returns-missing-capability-when-required", "Sep2663ServerReturnsMissingCapabilityWhenRequired"],
+      ["sep-2663-server-returns-missing-capability-data-shape", "Sep2663ServerReturnsMissingCapabilityDataShape"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-mrtr-composition": [
+      ["sep-2663-mrtr-synchronous-before-task-creation", "Sep2663MrtrSynchronousBeforeTaskCreation"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "json-schema-2020-12": [
+      ["json-schema-2020-12-tool-found", "JsonSchema2020_12ToolFound"],
+      ["json-schema-2020-12-$schema", "JsonSchema2020_12$Schema"],
+      ["json-schema-2020-12-$defs", "JsonSchema2020_12$Defs"],
+      ["json-schema-2020-12-additionalProperties", "JsonSchema2020_12AdditionalProperties"],
+      ["sep-2106-composition-keywords-preserved", "JsonSchema2020_12CompositionKeywords"],
+      ["sep-2106-conditional-keywords-preserved", "JsonSchema2020_12ConditionalKeywords"],
+      ["sep-2106-anchor-keyword-preserved", "JsonSchema2020_12AnchorKeyword"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "http-header-validation": [
+      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMismatchedMethodHeader"],
+      ["sep-2243-server-reject-error-code", "ServerRejectsMismatchedMethodHeaderErrorCode"],
+      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMissingMethodHeader"],
+      ["sep-2243-server-reject-error-code", "ServerRejectsMissingMethodHeaderErrorCode"],
+      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMismatchedNameHeader"],
+      ["sep-2243-server-reject-error-code", "ServerRejectsMismatchedNameHeaderErrorCode"],
+      ["sep-2243-server-accepts-whitespace-header-value", "ServerAcceptsWhitespaceHeaderValue"],
+      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMissingNameHeader"],
+      ["sep-2243-server-reject-error-code", "ServerRejectsMissingNameHeaderErrorCode"],
+      ["sep-2243-header-name-case-insensitive", "ServerAcceptsLowercaseHeaderName"],
+      ["sep-2243-header-name-case-insensitive", "ServerAcceptsUppercaseHeaderName"],
+      ["sep-2243-server-reject-invalid-headers", "ServerRejectsCaseMismatchValue"],
+      ["sep-2243-server-reject-error-code", "ServerRejectsCaseMismatchValueErrorCode"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "http-custom-header-server-validation": [
+      ["sep-2243-server-decode-base64", "ServerAcceptsValidBase64"],
+      ["sep-2243-server-reject-invalid-param-chars", "ServerRejectsInvalidBase64Padding"],
+      ["sep-2243-server-reject-param-mismatch", "ServerRejectsInvalidBase64PaddingErrorCode"],
+      ["sep-2243-server-reject-invalid-param-chars", "ServerRejectsInvalidBase64Chars"],
+      ["sep-2243-server-reject-param-mismatch", "ServerRejectsInvalidBase64CharsErrorCode"],
+      ["sep-2243-server-validate-param-match", "ServerLiteralMissingBase64Prefix"],
+      ["sep-2243-server-validate-param-match", "ServerLiteralMissingBase64Suffix"],
+      ["sep-2243-server-validate-param-match", "ServerRejectsMissingCustomHeader"],
+      ["sep-2243-server-reject-param-mismatch", "ServerRejectsMissingCustomHeaderErrorCode"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ]
+  },
+  "productExperimentalBranches": {
+    "tasks-lifecycle": [
+      ["tasks-sync-tool-call", "TasksSyncToolCall", "Tool greet not found"],
+      ["sep-2663-result-type-task-on-create", "TasksServerTaskCreation", "Tool slow_compute not found"],
+      ["sep-2663-tasks-get-status-working", "TasksGetDuringWorking", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
+      ["sep-2663-tasks-get-status-completed", "TasksGetTerminalInlinedResult", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
+      ["sep-2663-tool-error-uses-completed-status", "TasksToolErrorCompletedIsError", "Tool failing_job not found"],
+      ["sep-2663-tasks-get-status-failed", "TasksProtocolErrorFailedShape", "Tool protocol_error_job not found"],
+      ["sep-2663-cancel-ack-empty-result", "TasksCancelEmptyAck", "Tool slow_compute not found"],
+      ["tasks-cancel-terminal-idempotent-ack", "TasksCancelTerminalIdempotentAck", "Tool slow_compute not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-capability-negotiation": [
+      ["tasks-extension-advertised", "TasksExtensionAdvertised"],
+      ["sep-2663-tasks-methods-non-declaring", "TasksMethodsGatedWithoutExtension"],
+      ["sep-2663-server-rejects-undeclared-client", "TasksToolsCallWithoutExtensionSync", "Tool slow_compute not found"],
+      ["tasks-per-request-meta-opt-in", "TasksPerRequestMetaOptIn", "Tool slow_compute not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-wire-fields": [
+      ["tasks-wire-field-renames", "TasksWireFieldRenames", "Tool slow_compute not found"],
+      ["tasks-no-early-ttl-expiry", "TasksNoEarlyTtlExpiry", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
+      ["tasks-no-related-task-meta-on-inlined-result", "TasksNoRelatedTaskMetaOnInlinedResult", "Tool slow_compute not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-request-state-removal": [
+      ["tasks-request-state-removal-setup", "TasksRequestStateRemovalSetup", "Tool slow_compute not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-mrtr-input": [
+      ["sep-2663-tasks-get-status-input-required", "TasksMRTRInputRequestsOnTasksGet", "Tool confirm_delete not found"],
+      ["tasks-mrtr-tasks-update-resumes", "TasksMRTRTasksUpdateResumes", "Tool confirm_delete not found"],
+      ["tasks-mrtr-partial-fulfillment", "TasksMRTRPartialFulfillment", "Tool multi_input not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-request-headers": [
+      ["tasks-headers-tolerate-mcp-method-on-tools-call", "TasksHeadersTolerateMcpMethodOnToolsCall", "Tool greet not found"],
+      ["sep-2663-routing-headers-accepted-on-tasks-get", "Sep2663RoutingHeadersAcceptedOnTasksGet", "Tool slow_compute not found"],
+      ["tasks-headers-reject-mismatched-method", "TasksHeadersRejectMismatchedMethod"],
+      ["sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get", "Sep2663ServerRejectsMismatchedMcpNameOnTasksGet", "routing-task fixture from Check 2 unavailable; cannot drive negative-path probe"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-dispatch-and-envelope": [
+      ["sep-2663-tasks-result-removed-method-not-found", "TasksRemovedTasksResult"],
+      ["tasks-removed-tasks-list", "TasksRemovedTasksList"],
+      ["tasks-server-directed-creation-no-hint", "TasksServerDirectedCreationNoHint", "Tool failing_job not found"],
+      ["sep-2663-legacy-task-param-ignored", "TasksLegacyTaskParamIgnored", "Tool greet not found"],
+      ["tasks-immediate-result-shortcut", "TasksImmediateResultShortcut", "Tool slow_compute not found"],
+      ["tasks-result-type-complete-on-non-task-responses", "TasksResultTypeCompleteOnNonTaskResponses", "Tool greet not found"],
+      ["sep-2663-durable-create-strong-consistency", "TasksStrongConsistencyImmediateGet", "Tool slow_compute not found"],
+      ["sep-2663-tasks-get-invalid-task-id-32602", "TasksGetUnknownTaskIdRejected"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-required-task-error": [
+      ["sep-2663-server-returns-missing-capability-when-required", "Sep2663ServerReturnsMissingCapabilityWhenRequired", "tools/call for failing_job returned error code -32602; spec requires -32021."],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "tasks-mrtr-composition": [
+      ["sep-2663-mrtr-synchronous-before-task-creation", "Sep2663MrtrSynchronousBeforeTaskCreation", "Tool test_tool_with_task not found"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "json-schema-2020-12": [
+      ["json-schema-2020-12-tool-found", "JsonSchema2020_12ToolFound", "Tool 'json_schema_2020_12_tool' not found. Available tools: get_station_predictions, search_stations, get_stations_by_line, get_all_stations, get_station_transfers, get_incidents, get_elevator_incidents, get_bus_predictions, get_bus_routes, get_bus_stops, get_bus_positions, get_train_positions, get_route_info, find_transit, plan_trip, get_departures, get_service_status, get_vehicle_status"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ],
+    "http-custom-header-server-validation": [
+      ["sep-2243-server-no-xmcp-tool", "HttpCustomHeaderServerNoTool", "Not testable: server exposes no tool with x-mcp-header annotations, so none of the custom-header validation requirements could be exercised"],
+      ["sep-2243-server-decode-base64", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
+      ["sep-2243-server-validate-param-match", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
+      ["sep-2243-server-reject-invalid-param-chars", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
+      ["sep-2243-server-reject-param-mismatch", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
+      ["wire-schema-valid", "WireSchemaValid"]
+    ]
+  },
+  "taskNotificationSkip": "Skipped: SEP-2663 delivers notifications/tasks via the SEP-2575 subscriptions/listen stream, not via the tools/call POST SSE response that the prior harness observed. The harness needs a rewrite against the new channel; tracked as a follow-up.",
   "requiredChecks": {
     "server-stateless": [
       {
@@ -863,6 +1043,30 @@
   "requirementsSha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",
   "description": "Application profile, not full official conformance. Raw required diagnostic failures remain failed. Every applicable official check and mapped real product test must pass; unknown or changed failures block.",
   "evidence": {
+    "productionSchemas": {
+      "file": "tests/unit/conformance-fixtures.test.ts",
+      "title": "keeps all rider tools on JSON Schema 2020-12 without mandatory mirrored argument headers"
+    },
+    "taskCancellation": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "cancels queued work and rejects missing capability, wrong ID and expired records"
+    },
+    "taskCompatibility": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "keeps ordinary, legacy and unrelated tool calls synchronous"
+    },
+    "taskStatus": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "streams acknowledged task IDs, status changes and a complete result over SSE"
+    },
+    "taskStatusRejection": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "rejects task subscriptions without the extension or with mismatched routing"
+    },
+    "planningTasks": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "creates a private plan_trip task and retrieves the encrypted result across requests"
+    },
     "capabilities": {
       "file": "tests/unit/mcp-product-profile.test.ts",
       "title": "advertises only implemented capabilities and rejects unadvertised completion requests"

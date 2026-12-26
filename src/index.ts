@@ -21,6 +21,7 @@ import { canaryDue, canaryRecheckDue, recordCanary } from './canary';
 
 // Export MetroMcpAgent so the wrangler.jsonc DO binding can resolve the class.
 // Cloudflare's bundler discovers DO classes by name at deploy time.
+export { JourneyTask } from './mcp/journey-task';
 export { MetroMcpAgent } from './mcp-agent';
 export { RegionFeedHub } from './transit/gtfs/realtime/region-feed-hub';
 export { TransitRefreshWorkflow } from './transit/gtfs/refresh/workflow';

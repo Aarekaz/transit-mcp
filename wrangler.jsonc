@@ -2,8 +2,8 @@
  * Wrangler configuration for metro-mcp.
  *
  * The inactive MetroMcpAgent class and original migration remain in the
- * bundle for rollback, but MCP 5.x request routing is stateless and does not
- * bind the Durable Object namespace.
+ * bundle for rollback, but the MCP route remains sessionless. The active objects
+ * coordinate regional feeds and short-lived opt-in journey tasks.
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -25,8 +25,7 @@
   "minify": true,
   "upload_source_maps": true,
 
-  // Preserve the original namespace migration for rollback. No active
-  // Durable Object binding or deletion migration is part of this cutover.
+  // Preserve the original namespace migration for rollback.
   "migrations": [
     {
       "tag": "v1",
@@ -35,6 +34,10 @@
     {
       "tag": "v2",
       "new_sqlite_classes": ["RegionFeedHub"]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["JourneyTask"]
     }
   ],
 
@@ -43,6 +46,10 @@
       {
         "name": "REGION_FEED_HUB",
         "class_name": "RegionFeedHub"
+      },
+      {
+        "name": "JOURNEY_TASKS",
+        "class_name": "JourneyTask"
       }
     ]
   },
@@ -127,6 +134,10 @@
           {
             "name": "REGION_FEED_HUB",
             "class_name": "RegionFeedHub"
+          },
+          {
+            "name": "JOURNEY_TASKS",
+            "class_name": "JourneyTask"
           }
         ]
       },
@@ -168,7 +179,8 @@
       "enabled": true,
       "head_sampling_rate": 0.25,
       "persist": true,
-      "invocation_logs": true
+      // Automatic request logs can include the private task ID in Mcp-Name.
+      "invocation_logs": false
     },
     "traces": {
       "enabled": true,

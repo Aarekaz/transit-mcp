@@ -14,7 +14,7 @@ Any client can call the public endpoint; there is no caller identity. Cloudflare
 
 The Worker derives trust from configured `MCP_PUBLIC_ORIGIN` and hostname allowlists, never from an incoming Host header. MCP requests must arrive at the canonical origin or at an HTTPS default-port URL whose hostname is in `MCP_ALLOWED_HOSTNAMES`. Undeclared or malformed Host and browser Origin values return `403`; origin-less desktop/server clients remain valid. Exact `POST`/`OPTIONS /sse` requests are rewritten to `/mcp`. `GET` and `DELETE`, slash variants, and legacy session-message URLs return `405`.
 
-MCP 2026 clients send request metadata on every operation without an initialization handshake. Header/body version, method, and name mismatches are rejected. The server is stateless and does not advertise protocol sessions, resumability, or server push.
+MCP 2026 clients send request metadata on every operation without an initialization handshake. Header/body version, method, and name mismatches are rejected. The server keeps no client sessions and streams cannot be resumed. Modern clients can subscribe to their own [background planning tasks](mcp-tasks.md). Keep task IDs private. Anyone with an ID can read or cancel that task during its five-minute lifetime. Requests and results are encrypted in a dedicated Durable Object. Automatic invocation logs are off to avoid capturing IDs in headers.
 
 ### MRTR request state
 

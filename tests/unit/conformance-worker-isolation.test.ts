@@ -22,8 +22,11 @@ it('actual Workers config ignores adjacent checkout .dev.vars and uses the isola
     name: 'isolated-evidence-test', main: join(source, 'src/index.ts'), compatibility_date: '2026-04-07',
     compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
     vars: { SFBAY_MODE: 'off' },
-    durable_objects: { bindings: [{ name: 'REGION_FEED_HUB', class_name: 'RegionFeedHub' }] },
-    migrations: [{ tag: 'local', new_sqlite_classes: ['RegionFeedHub'] }],
+    durable_objects: { bindings: [
+      { name: 'REGION_FEED_HUB', class_name: 'RegionFeedHub' },
+      { name: 'JOURNEY_TASKS', class_name: 'JourneyTask' },
+    ] },
+    migrations: [{ tag: 'local', new_sqlite_classes: ['RegionFeedHub', 'JourneyTask'] }],
     r2_buckets: [{ binding: 'TRANSIT_ARTIFACTS', bucket_name: 'local-only' }],
     assets: { directory: join(source, 'public'), binding: 'ASSETS' },
   }));
@@ -40,6 +43,8 @@ it('actual Workers config ignores adjacent checkout .dev.vars and uses the isola
       expect(env.WMATA_API_KEY).toBe('test-wmata-api-key');
       expect(env.MCP_REQUEST_STATE_KEY).toBe('test-mrtr-request-state-key-32-bytes-minimum');
       expect(typeof env.REGION_FEED_HUB.idFromName).toBe('function');
+      expect(typeof env.JOURNEY_TASKS.idFromName).toBe('function');
+      expect('DIAGNOSTIC_TASKS' in env).toBe(false);
       await env.TRANSIT_ARTIFACTS.put('isolation-proof', 'public-local-fixture');
       expect(await (await env.TRANSIT_ARTIFACTS.get('isolation-proof')).text()).toBe('public-local-fixture');
       const response = await SELF.fetch('https://transitmcp.com/info');

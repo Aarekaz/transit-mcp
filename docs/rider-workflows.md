@@ -2,7 +2,7 @@
 
 ## Goal and constraints
 
-A rider should be able to ask for a trip, see the weakest connection, and check it again from where they actually are. The host handles language, rider choices and notifications. Transit MCP reads public transit data, validates the itinerary and reports the evidence. The server stays anonymous, read-only and stateless. It runs no language model.
+A rider should be able to ask for a trip, see the weakest connection, and check it again from where they actually are. The host handles language, rider choices and notifications. Transit MCP reads public transit data, validates the itinerary and reports the evidence. The service remains anonymous and read-only. An opt-in background task stores an encrypted request or result with a five-minute access window. It runs no language model.
 
 The December 26 release includes the rider tools, skills, discovery, events, schedule recovery and production checks. The release gate requires the pinned official scenarios on an isolated fixture build and independent checks of the production catalog. Verify all three regions, real journeys and the published skill on the public host. Preserve the 18 rider tools and never serve diagnostic resources or sampling exercises to riders.
 
@@ -41,6 +41,8 @@ These synthetic requests show the argument shapes. Use the rider's actual date, 
 
 | Surface | How to use it | Limit |
 | --- | --- | --- |
+| [Tasks](mcp-tasks.md) | Opt into background `plan_trip` and follow its result by polling or status stream. | Keep the five-minute task ID private. The host handles delivery to the rider. |
+| [BART](https://www.bart.gov/schedules/developers/gtfs-realtime) | On `get_vehicle_status`, read `predictedStops` for fresh estimates when no vehicle is observed. | An estimated call cannot establish a train's current location. |
 | [Skills](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills) | Read `skills/list`, `skills/get`, then `resources/read` at `skill://transit-mcp/SKILL.md`. The HTTP copy and the [installable file](../skills/transit-mcp/SKILL.md) have identical bytes. | Experimental host support. Check the manifest digest and apply the host's trust policy. |
 | [Events](https://modelcontextprotocol.io/extensions/events/overview) | Poll `transit.service_changed` with `coverage` and optionally `routeRef`. Read status initially and after a change or `truncated: true`. Keep the cursor in the host. Deduplicate by event ID. | The server suggests a two-minute poll interval. Cursors expire after 30 minutes. The host cancels by stopping polling. Intervening changes that revert can be missed. This service never texts the rider. |
 | [Server Card](https://github.com/modelcontextprotocol/ext-server-card) | Read `/.well-known/ai-catalog.json`, then `/server-card.json` and `/skills/transit-mcp/SKILL.md`. | Experimental discovery documents use configured public URLs. Ordinary Streamable HTTP clients can still connect directly. |
@@ -75,7 +77,7 @@ On December 26, 2026, the local build, 1,156 unit and integration tests, 38 Work
 | Isolated diagnostic build | 117 passed, zero failures, two list-change warnings across 37 scenarios. |
 | Public catalog build | 78 passed, 29 missing diagnostic fixtures, four warnings. All mapped product checks passed. |
 
-The official score belongs to the diagnostic build. The fixture scenarios include media samples and requests for client sampling, roots and elicitation. The 18-tool production server intentionally omits these exercises. Optional Tasks and pending scenarios remain outside the required score.
+The official score belongs to the diagnostic build. The fixture scenarios include media samples and requests for client sampling, roots and elicitation. The 18-tool production server intentionally omits these exercises. Version 6.3 also gates [optional and pending scenarios](conformance-experiments.md).
 
 ## Production verification on December 26, 2026
 

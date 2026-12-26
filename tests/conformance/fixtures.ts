@@ -4,6 +4,9 @@ import {
   type McpServer, type ServerContext,
 } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { TasksExtension, type TaskStore } from '@modelcontextprotocol/server/ext/tasks';
+import { registerTaskFixtures } from './tasks';
+import { registerSchemaFixtures } from './schemas';
 import type { MetroMcpContext } from '../../src/mcp/context';
 import { createMetroMcpServer } from '../../src/mcp/server';
 
@@ -114,7 +117,7 @@ function sampleAnswer({ mcpReq }: ServerContext) {
 
 type Step = { phase: 'confirm' | 'multiple' | 'name' } | { phase: 'color'; name: string };
 
-export function createDiagnosticServer(context: MetroMcpContext): McpServer {
+export function createDiagnosticServer(context: MetroMcpContext & { taskStore: TaskStore }): McpServer {
   const tool = context.toolRequest?.name;
   const state = createRequestStateCodec<Step>({
     key: context.env.MCP_REQUEST_STATE_KEY, ttlSeconds: 300,
@@ -122,8 +125,11 @@ export function createDiagnosticServer(context: MetroMcpContext): McpServer {
   });
   // Transit tools retain their production verifier. Only the fixture tools
   // have a separate state namespace bound to their method and tool name.
-  const server = createMetroMcpServer(context, tool?.startsWith('test_') ? state.verify : undefined);
+  const diagnosticTasks = new TasksExtension(context.taskStore, { defaultTtlMs: 120_000, defaultPollIntervalMs: 100 });
+  const server = createMetroMcpServer(context, tool?.startsWith('test_') ? state.verify : undefined, [diagnosticTasks]);
   registerContent(server);
+  registerTaskFixtures(server, diagnosticTasks);
+  registerSchemaFixtures(server);
   server.registerTool('test_streaming_elicitation', { description: 'Elicit a name on a request stream.' }, elicitName);
   server.registerTool('test_missing_capability', { description: 'Require the sampling capability.' }, sampleAnswer);
   server.registerTool('test_input_required_result_elicitation', { description: 'Elicit a name and reply with a greeting.' }, elicitName);

@@ -822,7 +822,7 @@
           <div class="table-wrap params"><table><thead><tr><th>Argument</th><th>Type</th><th>What it does</th></tr></thead><tbody><tr><td><code>ref</code></td><td>string</td><td>A line's name (<code>"L"</code>, <code>"Red Line"</code>) with <code>coverage</code>, or a stop, route, agency or dated trip ref.</td></tr><tr><td><code>stop</code></td><td>string</td><td>A station name. A station covers its whole complex.</td></tr><tr><td><code>itinerary</code></td><td>object</td><td>An itinerary exactly as <code>plan_trip</code> returned it. The answer says whether the journey still holds, and which change would be missed if not.</td></tr><tr><td><code>recheckRef</code></td><td>string</td><td>Use the reference in a compact option instead of the itinerary.</td></tr><tr><td><code>progress</code></td><td>object</td><td>Use <code>stage</code> of <code>not_started</code>, <code>on_board</code> or <code>at_stop</code>. Include the zero-based transit <code>legIndex</code> for the latter two.</td></tr><tr><td><code>recover</code></td><td>boolean</td><td>Request one validated alternative after a failed connection from a confirmed platform or origin.</td></tr></tbody></table></div>
 
           <div class="tool-head"><h3>get_vehicle_status</h3><span>"Where's my train?"</span></div>
-          <p class="tool-blurb">Where trains are on a line, on one trip, or at a station. Each train reports the station it's at or heading to, the one it last served, and where it's going. DC trains report GPS. MTA reports stations instead, so an NYC train between stations has no position rather than a made-up one.</p>
+          <p class="tool-blurb">Where trains are on a line, on one trip, or at a station. Each train reports the station it's at or heading to, the one it last served, and where it's going. DC trains report GPS. MTA reports stations. When BART has no observed position, <code>vehicles</code> stays empty and <code>predictedStops</code> can show the next estimated stop and time. The train&rsquo;s location remains unknown.</p>
           <div class="table-wrap params"><table><thead><tr><th>Argument</th><th>Type</th><th>What it does</th></tr></thead><tbody><tr><td><code>ref</code></td><td>string</td><td>A route ref, a <code>tripInstanceRef</code> from a departure or itinerary, or a stop ref.</td></tr><tr><td><code>stop</code></td><td>string</td><td>A station name. Or give <code>ref</code>.</td></tr><tr><td><code>limit</code></td><td>integer</td><td>How many trains to return.</td></tr></tbody></table></div>
         </section>
 
@@ -893,7 +893,8 @@
               <li>Bay Area live data refreshes every couple of minutes rather than every 30 seconds, because 511 SF Bay gives one hourly request budget to cover every operator.</li>
               <li>The first question after a quiet spell can take a few seconds longer while a timetable loads. It's slowest in the Bay Area.</li>
               <li>The Cloudflare Rate Limit binding allows roughly 300 requests per 60-second window per source-IP key per Cloudflare location. Clients behind shared egress IPs share one count, and enforcement is eventually consistent.</li>
-              <li>Each MCP request runs in a request-scoped stateless runtime. It does not support resumability or server push, so if a call drops, make it again.</li>
+              <li>The request-scoped stateless runtime keeps no client sessions. Streams cannot be resumed.</li>
+              <li>Modern clients can opt into <a href="https://github.com/Aarekaz/transit-mcp/blob/main/docs/mcp-tasks.md">background planning</a>. Poll <code>tasks/get</code> or listen for status changes with <code>subscriptions/listen</code>. Keep the task ID private. It expires after five minutes. If the stream drops, poll for the result.</li>
               <li>Fares, platform numbers (other than LIRR and Metro-North tracks) and turn-by-turn walking directions aren't in the data. Itineraries say where to walk, not how. Don't make the rest up.</li>
             </ul>
           </div>
@@ -1008,7 +1009,7 @@
                 <p class="note">Transit data provided by 511 SF Bay and participating Bay Area operators.</p>
               </header>
               <div class="table-wrap"><table><thead><tr><th>What</th><th>Source</th><th>Freshness</th></tr></thead><tbody>
-                <tr><td>Timetable</td><td>Regional GTFS (operator <code>RG</code>)</td><td>Checked every 12 hours; built and reviewed offline before it goes live</td></tr>
+                <tr><td>Timetable</td><td>Regional GTFS (operator <code>RG</code>)</td><td>Collected every 12 hours. Automated checks validate the schedule and verify it against live trips.</td></tr>
                 <tr><td>Arrivals</td><td>GTFS-realtime trip updates</td><td>About every 2 min</td></tr>
                 <tr><td>Alerts</td><td>GTFS-realtime service alerts</td><td>About every 15 min</td></tr>
                 <tr><td>Vehicles</td><td>GTFS-realtime vehicle positions</td><td>About every 5 min</td></tr>

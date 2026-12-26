@@ -93,7 +93,7 @@ export function metadata(coverageId?: string, data?: TransitData, asOf = new Dat
 export function unavailable(coverageId?: string, data?: TransitData, reasons: VerificationReason[] = ['COVERAGE_UNAVAILABLE']) {
   return { ...metadata(coverageId, data), status: 'unavailable' as const, reasons };
 }
-export async function guarded<T>(handler: ServerContext, operation: () => Promise<T>, fallback: () => T): Promise<T | ReturnType<typeof errorResult>> {
+export async function guarded<T>(handler: { mcpReq: Pick<ServerContext['mcpReq'], 'signal'> }, operation: () => Promise<T>, fallback: () => T): Promise<T | ReturnType<typeof errorResult>> {
   try { handler.mcpReq.signal.throwIfAborted(); return await operation(); }
   catch (error) {
     if (ProtocolError.isInstance(error) || handler.mcpReq.signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;

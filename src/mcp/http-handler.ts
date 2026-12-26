@@ -6,6 +6,8 @@ import { loadConfig } from '../config';
 import type { TelemetryInput } from '../telemetry';
 import type { Env } from '../types';
 import { createMetroMcpServer } from './server';
+import { planStore } from './public-extensions';
+import { taskSubscription } from './task-subscription';
 
 /** Anonymous MCP requests are intentionally small; 1 MiB leaves ample protocol headroom. */
 export const MCP_REQUEST_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -309,10 +311,18 @@ export async function handleMcpRequest(
     await captureRequestTelemetry(bounded, telemetry);
   }
 
+  let privateTask = false;
+  let subscription: unknown;
   let toolRequest: { name: string; arguments: unknown; inputResponses?: unknown } | undefined;
   if (bounded.method === 'POST') {
     try {
-      const body = await bounded.clone().json() as { method?: unknown; params?: { name?: unknown; arguments?: unknown; inputResponses?: unknown } };
+      const body = await bounded.clone().json() as { method?: unknown; params?: { name?: unknown; arguments?: unknown; inputResponses?: unknown; notifications?: { taskIds?: unknown } } };
+      privateTask = typeof body.method === 'string' && body.method.startsWith('tasks/');
+      if (body.method === 'subscriptions/listen' && body.params?.notifications?.taskIds !== undefined
+        && createServer === createMetroMcpServer && env.JOURNEY_TASKS) {
+        subscription = body;
+        privateTask = true;
+      }
       if (body.method === 'tools/call' && typeof body.params?.name === 'string') toolRequest = { name: body.params.name, arguments: body.params.arguments, inputResponses: body.params.inputResponses };
     } catch { /* The SDK owns malformed envelope errors. */ }
   }
@@ -323,7 +333,8 @@ export async function handleMcpRequest(
         if (sdkContext.era === 'modern') {
           telemetry.protocolVersion = bounded.headers.get('MCP-Protocol-Version') ?? undefined;
           telemetry.mcpMethod = bounded.headers.get('Mcp-Method') ?? undefined;
-          telemetry.mcpName = bounded.headers.get('Mcp-Name') ?? undefined;
+          // Tasks put a private bearer ID in Mcp-Name. Never pass it to telemetry.
+          telemetry.mcpName = privateTask ? undefined : bounded.headers.get('Mcp-Name') ?? undefined;
         }
       }
       return createServer({
@@ -348,9 +359,18 @@ export async function handleMcpRequest(
   let response: Response;
   try {
     response = await handler.fetch(linked.request);
+    if (subscription && env.JOURNEY_TASKS) {
+      response = await taskSubscription(response, subscription, planStore(env.JOURNEY_TASKS), linked.controller.signal);
+    }
   } catch (error) {
     linked.cleanup();
     throw error;
   }
-  return bridgeResponseCancellation(response, linked.controller, linked.cleanup);
+  const result = bridgeResponseCancellation(response, linked.controller, linked.cleanup);
+  if (privateTask || toolRequest?.name === 'plan_trip') {
+    const headers = new Headers(result.headers);
+    headers.set('Cache-Control', subscription ? 'private, no-store, no-transform' : 'private, no-store');
+    return new Response(result.body, { status: result.status, statusText: result.statusText, headers });
+  }
+  return result;
 }

@@ -1,3 +1,5 @@
+import { declaresTasksExtension } from '@modelcontextprotocol/server/ext/tasks';
+import type { PlanTasks } from '../../public-extensions';
 import { TRANSIT_BOARD_TOOL_META } from '../../apps';
 import { boardings, leaveBy } from '../../../transit/planner/boarding';
 import type { Itinerary } from '../../../transit/planner/types';
@@ -55,7 +57,7 @@ const compactSchema = itinerarySchema.pick({ departureTime: true, arrivalTime: t
   steps: true, boardings: true, leaveBy: true, accessibility: true, accessEvidence: true, arriveBy: true, reading: true }).extend({ recheckRef: z.string() });
 const outcomeSchema = z.enum(['options_found', 'choose_place', 'no_match', 'data_unavailable', 'refine_search', 'access_unverified']);
 const actionSchema = z.enum(['choose_place', 'retry_with_routes', 'stop', 'verify_access', 'recheck_before_boarding']);
-const planOutput = z.strictObject({ ...resultShape, outcome: outcomeSchema, nextAction: actionSchema,
+export const planOutput = z.strictObject({ ...resultShape, outcome: outcomeSchema, nextAction: actionSchema,
   ranking: z.enum(['latest_found_in_window', 'earliest_arrival_then_margin']).optional(),
   search: z.strictObject({ from: instantSchema, until: instantSchema }).optional(),
   itineraries: z.array(itinerarySchema).max(3), options: z.array(compactSchema).max(3).optional(), routeHints: routeHintsSchema.optional(), notice: z.string().optional() });
@@ -74,7 +76,7 @@ export const planInput = z.strictObject({ origin: endpointSchema, destination: e
   accessibility: accessSchema.default('no_preference').describe('step_free checks platforms and equipment. Estimated walks remain unverified.'),
   routes: z.array(boundedText).min(1).max(4).optional().describe('Restrict to route refs from routeHints or find_transit.') });
 
-export function registerPlanTool(server: McpServer, context: MetroMcpContext): void {
+export function registerPlanTool(server: McpServer, context: MetroMcpContext, tasks?: PlanTasks): void {
   server.registerTool('plan_trip', {
     title: 'Plan a transit journey',
     description: 'Plan A to B with place names or refs. Use arriveBy for deadlines, step_free to avoid stairs. Compare up to three validated options, boarding margins and shared rides. Resolve ambiguous readings with the rider. Only on retry_with_routes use routeHints to retry with routes once. Never build a journey from departures. Recheck with get_service_status.',
@@ -82,13 +84,25 @@ export function registerPlanTool(server: McpServer, context: MetroMcpContext): v
     _meta: TRANSIT_BOARD_TOOL_META,
     inputSchema: planInput,
     outputSchema: planOutput,
-  }, async (input, handler) => guarded(handler, () => traced('plan_trip', async () => {
+  }, async (input, handler) => {
     checkState(handler);
-    return complete(await planForRider(context, input, handler));
-  }), () => complete<Plan>({ ...unavailable(input.coverage), itineraries: [], outcome: 'data_unavailable', nextAction: 'stop' })));
+    if (tasks && declaresTasksExtension(handler)) {
+      handler.mcpReq.signal.throwIfAborted();
+      return tasks.create(handler, { context: input });
+    }
+    return runPlan(context, input, handler);
+  });
 }
 
-export async function planForRider(context: MetroMcpContext, input: z.infer<typeof planInput>, handler: ServerContext, allowGuided = true): Promise<Plan> {
+type PlanInvocation = { mcpReq: Pick<ServerContext['mcpReq'], 'signal'> };
+
+export function runPlan(context: MetroMcpContext, input: z.infer<typeof planInput>, handler: PlanInvocation) {
+  return guarded(handler, () => traced('plan_trip', async () => {
+    return complete(await planForRider(context, input, handler));
+  }), () => complete<Plan>({ ...unavailable(input.coverage), itineraries: [], outcome: 'data_unavailable', nextAction: 'stop' }));
+}
+
+export async function planForRider(context: MetroMcpContext, input: z.infer<typeof planInput>, handler: PlanInvocation, allowGuided = true): Promise<Plan> {
   if (input.arriveBy && input.departAt) throw new TransitToolError('INVALID_ARGUMENTS', [], 'Give arriveBy or departAt, never both.');
   const now = new Date().toISOString();
   const deadline = input.arriveBy ? Date.parse(input.arriveBy) : undefined;

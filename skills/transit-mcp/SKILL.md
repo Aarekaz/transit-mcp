@@ -21,8 +21,11 @@ Example for a rider who needs step-free travel:
 {"coverage":"sfbay","origin":{"query":"SFO"},"destination":{"query":"Embarcadero"},"arriveBy":"2027-01-12T09:00:00-08:00","accessibility":"step_free","detail":"compact"}
 ```
 
+A BART `predictedStops` entry is a time estimate. When `vehicles` is empty, say the train's location is unavailable and give the next predicted stop if present. Never place a train on a map from predictions.
+
 ## Choose and recheck
 
+- If a host returns a planning task, wait for its completed result. Keep the task ID private. A pending task is not a trip.
 - Use only returned plans. Never assemble a journey from departures. Give times, observation age, scheduled versus realtime evidence and the tightest boarding margin. Flag estimated walks. Options sharing a dated ride can fail together. Deadline results are the latest found within the search bounds.
 - For stairs or wheelchair needs, preserve `step_free`. Stale equipment, blocked elevators or unverified paths prevent a door-to-door accessibility claim even when journeyValid is true.
 - For “still good?”, pass the selected `recheckRef` or unchanged itinerary to `get_service_status`. Use only rider-confirmed progress. For example, `{"stage":"on_board","legIndex":0}` refers to a transit leg, indexed from zero. Vehicle position never establishes rider location. A skipped past boarding alone cannot prove cancellation.

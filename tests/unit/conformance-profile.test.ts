@@ -94,3 +94,48 @@ it('requires every follow-up round and accepts no product diagnostic failure on 
     [...checks.slice(0, 2), wireCheck('r3', 'WARNING', { scenario, errorMessage: 'No response' })],
   ]) expect(scoreDiagnosticConformance(profile, mutation).passed).toBe(false);
 });
+
+it('pins repeated header cases by name, forbids missing or duplicate checks and preserves the upstream notification skip', async () => {
+  const { scoreExperimentalConformance } = await import('../../scripts/run-conformance.mjs');
+  const scenario = 'http-custom-header-server-validation';
+  const notification = 'tasks-status-notifications';
+  const profile = {
+    experimentalChecks: {
+      [scenario]: [['invalid-header', 'BadChars'], ['invalid-header', 'BadPadding']],
+      [notification]: [[notification, 'Notification']],
+    },
+    taskNotificationSkip: 'Skipped by referee',
+  };
+  const checks = [
+    wireCheck('invalid-header', 'SUCCESS', { scenario, name: 'BadChars' }),
+    wireCheck('invalid-header', 'SUCCESS', { scenario, name: 'BadPadding' }),
+    wireCheck(notification, 'SKIPPED', { scenario: notification, name: 'Notification', errorMessage: profile.taskNotificationSkip }),
+  ];
+  expect(scoreExperimentalConformance(profile, checks).passed).toBe(true);
+  expect(checks[2]!.status).toBe('SKIPPED');
+  for (const mutation of [
+    checks.slice(1), checks.slice(0, 2), [...checks, checks[0]], [checks[1], checks[1], checks[2]],
+    [{ ...checks[0], status: 'SKIPPED', errorMessage: profile.taskNotificationSkip }, ...checks.slice(1)],
+    [...checks.slice(0, 2), { ...checks[2], errorMessage: 'Skipped for a different reason' }],
+    [...checks.slice(0, 2), { ...checks[2], status: 'SUCCESS' }],
+  ]) expect(scoreExperimentalConformance(profile, mutation).passed).toBe(false);
+});
+
+it('requires real product task capability checks even when the named test tools are absent', async () => {
+  const { scoreExperimentalConformance } = await import('../../scripts/run-conformance.mjs');
+  const scenario = 'tasks-capability-negotiation';
+  const profile = {
+    experimentalChecks: { [scenario]: [['advertised', 'Discovery'], ['delayed', 'SlowCompute']] },
+    productExperimentalBranches: { [scenario]: [
+      ['advertised', 'Discovery'], ['delayed', 'SlowCompute', 'Tool slow_compute not found'],
+    ] },
+  };
+  const advertised = wireCheck('advertised', 'SUCCESS', { scenario, name: 'Discovery' });
+  const absent = wireCheck('delayed', 'FAILURE', { scenario, name: 'SlowCompute', errorMessage: 'Tool slow_compute not found' });
+  expect(scoreExperimentalConformance(profile, [advertised, absent], 'product').passed).toBe(true);
+  expect(scoreExperimentalConformance(profile, [advertised, absent]).passed).toBe(false);
+  for (const mutation of [
+    [absent], [advertised], [advertised, { ...absent, errorMessage: 'Unexpected internal error' }],
+    [{ ...advertised, status: 'FAILURE', errorMessage: 'Capability missing' }, absent],
+  ]) expect(scoreExperimentalConformance(profile, mutation, 'product').passed).toBe(false);
+});

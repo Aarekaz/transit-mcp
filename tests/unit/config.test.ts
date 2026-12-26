@@ -55,7 +55,7 @@ describe('anonymous deployment configuration', () => {
       },
       apis: { wmata: 'replace-with-your-local-wmata-api-key' },
       regions: { sfbay: { apiKey: undefined, mode: 'off' } },
-      app: { environment: 'development', version: '6.2.2' },
+      app: { environment: 'development', version: '6.3.0' },
     });
     expect(new TextEncoder().encode(localVars.MCP_REQUEST_STATE_KEY).byteLength)
       .toBeGreaterThanOrEqual(32);
@@ -279,12 +279,16 @@ describe('anonymous deployment configuration', () => {
     }
   });
 
-  it('retains rollback history and adds the isolated regional feed hub', () => {
+  it('retains rollback history and isolates feed and journey objects by environment', () => {
     expect(wrangler.durable_objects.bindings).toEqual([{
       name: 'REGION_FEED_HUB', class_name: 'RegionFeedHub',
+    }, {
+      name: 'JOURNEY_TASKS', class_name: 'JourneyTask',
     }]);
     expect(wrangler.env.preview.durable_objects.bindings).toEqual([{
       name: 'REGION_FEED_HUB', class_name: 'RegionFeedHub',
+    }, {
+      name: 'JOURNEY_TASKS', class_name: 'JourneyTask',
     }]);
     expect(wrangler.r2_buckets).toEqual([{
       binding: 'TRANSIT_ARTIFACTS', bucket_name: 'transit-mcp-artifacts',
@@ -297,6 +301,7 @@ describe('anonymous deployment configuration', () => {
     expect(wrangler.migrations).toEqual([
       { tag: 'v1', new_sqlite_classes: ['MetroMcpAgent'] },
       { tag: 'v2', new_sqlite_classes: ['RegionFeedHub'] },
+      { tag: 'v3', new_sqlite_classes: ['JourneyTask'] },
     ]);
     expect(JSON.stringify(wrangler.migrations)).not.toContain('deleted_classes');
   });
@@ -314,5 +319,6 @@ describe('anonymous deployment configuration', () => {
       run_worker_first: ['/og-video.mp4'],
     });
     expect(wrangler.observability.enabled).toBe(true);
+    expect(wrangler.observability.logs.invocation_logs).toBe(false);
   });
 });

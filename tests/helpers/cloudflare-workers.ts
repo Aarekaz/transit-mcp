@@ -4,6 +4,8 @@ Object.defineProperty(globalThis, 'Cloudflare', {
   value: { compatibilityFlags: { global_fetch_strictly_public: true } },
 });
 
+export class DurableObject {}
+
 export class WorkerEntrypoint<Env = unknown> {
   protected readonly ctx: ExecutionContext;
   protected readonly env: Env;

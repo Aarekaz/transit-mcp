@@ -10,7 +10,7 @@ import type { Env } from '../../src/types';
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-function fixture(exitCode = 0, productCode = 0) {
+function fixture(exitCode = 0, productCode = 0, failedExperiment = false) {
   const root = mkdtempSync(join(tmpdir(), 'transit-conformance-test-'));
   roots.push(root);
   const write = (path: string, source: string) => { const file = join(root, path); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, source); };
@@ -19,6 +19,8 @@ function fixture(exitCode = 0, productCode = 0) {
   write('scripts/mcp-conformance-profile.json', JSON.stringify({ profile: 'transit-mcp-2026-07-28-v2', revision: '2026-07-28', refereeVersion: '0.2.0-alpha.11',
     requirementsSha256: createHash('sha256').update(readFileSync(join(root, 'node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml'))).digest('hex'),
     diagnosticFollowups: {}, diagnosticWarnings: [],
+    experimentalChecks: { 'tasks-lifecycle': [['check', 'Fixture check']] },
+    productExperimentalBranches: { 'tasks-lifecycle': [['check', 'Fixture check', 'private-canary']] },
     requiredChecks: { 'tools-list': [{ id: 'check', statuses: ['SUCCESS', 'FAILURE'] }] },
     evidence: { real: { file: 'tests/real.test.ts', title: 'real contract' }, worker: { file: 'tests/workers/real.test.ts', title: 'real Worker contract' } }, diagnosticChecks: [] }));
   write('node_modules/vitest/vitest.mjs', `
@@ -52,7 +54,8 @@ function fixture(exitCode = 0, productCode = 0) {
         const product = output.endsWith('/product-results');
         if (!info.main.endsWith(product ? '/src/index.ts' : '/tests/conformance/worker.ts')) process.exit(36);
         const code = product ? ${productCode} : ${exitCode};
-        for (const [name, status] of [['tools-list', code ? 'FAILURE' : 'SUCCESS'], ['tasks-lifecycle', 'FAILURE']]) {
+        const experiment = product || ${failedExperiment} ? 'FAILURE' : 'SUCCESS';
+        for (const [name, status] of [['tools-list', code ? 'FAILURE' : 'SUCCESS'], ['tasks-lifecycle', experiment]]) {
           const p = path.join(output, 'server-' + name + '-2026-10-18T00-00-00-000Z');
           fs.mkdirSync(p, { recursive: true });
           fs.writeFileSync(path.join(p, 'checks.json'), JSON.stringify([{ id: 'check', name: 'Fixture check', description: 'Controlled lifecycle check', timestamp: '2026-10-18T00:00:00.000Z', specReferences: [], status, errorMessage: 'private-canary' }]));
@@ -89,7 +92,9 @@ describe('managed local conformance runner', () => {
     expect(result.exitCode).toBe(code || productCode ? 1 : 0);
     expect(result).toHaveProperty('summary.required');
     expect(result.summary.required).toMatchObject({ scenarios: 1, passed: code ? 0 : 1, failed: code ? 1 : 0 });
-    expect(result.summary.notScored.extension).toMatchObject({ scenarios: 1, passed: 0, failed: 1 });
+    expect(result.summary.notScored.extension).toMatchObject({ scenarios: 1, passed: 1, failed: 0 });
+    expect(result.productSummary.notScored.extension).toMatchObject({ scenarios: 1, passed: 0, failed: 1 });
+    expect(result.experimental.passed).toBe(true);
     expect(JSON.stringify(result.summary)).not.toContain('private-canary');
     expect(existsSync(join(result.directory, 'requirements.txt'))).toBe(true);
     expect(readFileSync(join(root, '.dev.vars'), 'utf8')).toContain('private-canary');
@@ -102,6 +107,17 @@ describe('managed local conformance runner', () => {
     expect(config.vars.TRANSIT_COVERAGE_MODES).toBe('{"dc":"off","nyc":"off","sfbay":"off"}');
     const localValues = Object.fromEntries(readFileSync(join(result.directory, '.dev.vars'), 'utf8').trim().split('\n').map(line => line.split('=')));
     expect(() => loadConfig({ ...config.vars, ...localValues } as Env)).not.toThrow();
+  });
+
+  it('blocks the release on experimental failure even when the referee exits zero', async () => {
+    const { runConformance } = await import('../../scripts/run-conformance.mjs');
+    const result = await runConformance(fixture(0, 0, true));
+    roots.push(result.directory);
+    expect(result).toMatchObject({
+      exitCode: 1, officialExitCode: 0, experimental: { passed: false },
+      product: { passed: true }, diagnostic: { passed: true },
+    });
+    expect(result.summary.notScored.extension).toMatchObject({ failed: 1 });
   });
 
   it('refuses a different referee version before starting a Worker', async () => {

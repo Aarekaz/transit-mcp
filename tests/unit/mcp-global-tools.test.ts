@@ -710,6 +710,53 @@ describe('global transit MCP boundary', () => {
     const { result } = await call(env, 'find_transit', { query: '91', context: { coverage: 'sfbay', feed: 'other' }, limit: 1 });
     expect(result.structuredContent.candidates.map((candidate: any) => candidate.ref)).toEqual(['tr:sfbay:other:route:OTE', 'tr:sfbay:sf511:route:OTE']);
   });
+  it('separates BART stop predictions from observed positions for a route, dated trip or station', async () => {
+    const input = plannerInput();
+    input.files['agency.txt'] += 'BA,BART,https://www.bart.gov,America/Los_Angeles\n';
+    input.files['routes.txt'] += 'BA:Red-N,BA,Red-N,1\n';
+    input.files['trips.txt'] += 'BA:Red-N,D,BA:123,Destination,0,\n';
+    input.files['stop_times.txt'] += 'BA:123,09:00:00,09:00:00,A,1,0,0\nBA:123,09:10:00,09:10:00,B,2,0,0\nBA:123,09:20:00,09:20:00,C,3,0,0\n';
+    const f = await fixture(false, input);
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('09:02:00')));
+    const now = Date.now() / 1000, route = ref('route', 'BA:Red-N');
+    const decoded = decodeRealtimeFeed(transit_realtime.FeedMessage.encode({ header: { gtfsRealtimeVersion: '2.0', timestamp: now },
+      entity: [{ id: 'bart', tripUpdate: { trip: { tripId: 'BA:123', routeId: 'BA:Red-N' },
+        stopTimeUpdate: [{ stopId: 'A', departure: { time: now - 90 } }, { stopId: 'B', arrival: { time: now + 510 }, departure: { time: now + 530 } },
+          { stopId: 'C', arrival: { time: now + 1110 } }] } }] }).finish());
+    const matched = await applyTripUpdates(decoded, { manifest: f.compiled.manifest, version: f.version, shards: [f.compiled.shard], feedId: 'sf511',
+      tripMatching: 'exact', undatedWindow: { startSeconds: now - 3600, endSeconds: now + 5400 }, renumberedStopSequences: true });
+    const trip = matched.stopUpdates[0]!.tripInstanceRef!;
+    const calls = [...matched.stopUpdates].reverse();
+    let age = 5, observed = false;
+    const reads: string[][] = [];
+    f.env.REGION_FEED_HUB = { idFromName: () => 'hub', get: () => ({ fetch: async (url: string) => {
+      const request = new URL(url), predictions = request.pathname === '/trip_updates';
+      if (predictions) reads.push(request.searchParams.getAll('stop'));
+      return Response.json({ version: f.version, producerTimestampSeconds: now - (predictions ? age : 0), receivedAtSeconds: now,
+        warnings: [], payload: predictions ? calls : observed ? [{ entityId: 'train', tripInstanceRef: trip, routeId: 'BA:Red-N', timestampSeconds: now, stopId: 'B', currentStatus: 'STOPPED_AT' }] : [] });
+    } }) } as unknown as DurableObjectNamespace;
+    const vehicles = async (value: string) => (await call(f.env, 'get_vehicle_status', { ref: value })).result.structuredContent;
+    const result = await vehicles(route);
+    expect(result).toMatchObject({ status: 'unavailable', vehicles: [], notice: expect.stringContaining('BART'), reasons: ['REALTIME_UNAVAILABLE'] });
+    expect(result.sources).toContainEqual(expect.objectContaining({ kind: 'trip_updates', ageSeconds: 5 }));
+    expect(result.predictedStops).toEqual([{ tripInstanceRef: trip, routeRef: route, routeName: 'Red-N', stopRef: ref('stop', 'B'), stopName: 'Interchange',
+      predictedArrival: at('09:10:30'), predictedDeparture: at('09:10:50') }]);
+    expect((await vehicles(trip)).predictedStops).toEqual(result.predictedStops);
+    expect((await vehicles(ref('stop', 'C'))).predictedStops).toMatchObject([{ stopName: 'Destination', predictedArrival: at('09:20:30') }]);
+    expect(reads.at(-1)).toEqual(['C']);
+    expect((await vehicles(trip.replace('20261019', '20261020'))).predictedStops).toEqual([]);
+    age = 181;
+    expect(await vehicles(route)).toMatchObject({ status: 'unavailable', predictedStops: [], reasons: expect.arrayContaining(['REALTIME_STALE']) });
+    age = 0;
+    for (const row of calls) row.status = row.stopId === 'C' ? 'skipped' : 'scheduled_only';
+    expect((await vehicles(route)).predictedStops).toEqual([]);
+    const before = reads.length;
+    expect(await vehicles(ref('route', 'R'))).not.toHaveProperty('predictedStops');
+    observed = true;
+    expect(await vehicles(route)).toMatchObject({ status: 'realtime', vehicles: [{ id: 'train', stopStatus: 'stopped_at' }] });
+    expect(reads).toHaveLength(before);
+  });
+
   it('returns only authoritative dated-trip and route observations, preserving missing trip identity', async () => {
     // A frozen clock: ages are exact even when a call crosses a second boundary.
     const { env, version } = await fixture(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('09:02:00')));

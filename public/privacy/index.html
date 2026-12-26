@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Privacy policy · Transit MCP anonymous transit server</title>
-  <meta name="description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay development feeds, operational telemetry, and provider logs.">
+  <meta name="description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay transit feeds, operational telemetry, and provider logs.">
   <link rel="canonical" href="https://transitmcp.com/privacy/">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
 
@@ -13,14 +13,14 @@
   <meta property="og:site_name" content="Transit MCP">
   <meta property="og:url" content="https://transitmcp.com/privacy/">
   <meta property="og:title" content="Privacy policy · Transit MCP anonymous transit server">
-  <meta property="og:description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay development feeds, operational telemetry, and provider logs.">
+  <meta property="og:description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay transit feeds, operational telemetry, and provider logs.">
   <meta property="og:image" content="https://transitmcp.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Transit MCP: live DC and NYC transit data">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Privacy policy · Transit MCP anonymous transit server">
-  <meta name="twitter:description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay development feeds, operational telemetry, and provider logs.">
+  <meta name="twitter:description" content="How Transit MCP handles requests for DC and NYC transit data, SF Bay transit feeds, operational telemetry, and provider logs.">
   <meta name="twitter:image" content="https://transitmcp.com/og-image.png">
   <link rel="stylesheet" href="/legal.css">
 </head>
@@ -67,9 +67,10 @@
       </section>
 
       <section aria-labelledby="request-state">
-        <h2 id="request-state">Short-lived information held by your client</h2>
+        <h2 id="request-state">Short-lived request and task data</h2>
         <p>Transit MCP uses client-held signed request state for up to five minutes to confirm a station or your progress on a trip. Older tools use public station-selection fields including the city, normalized query and station IDs. A progress request uses a digest of your itinerary. Transit MCP creates no account or server-side session.</p>
         <p>A compact trip option includes an encrypted copy of your itinerary called a <code>recheckRef</code>. Your client can send it back to check that trip until one hour after the planning window ends. Keep it private. Anyone with the reference can use it to request a recheck while it is valid.</p>
+        <p>If your client requests background trip planning, Transit MCP stores the encrypted request in Cloudflare and replaces it with the encrypted result. It also stores task status and timestamps. The task ID lets its holder read or cancel the task, so keep it private. Access expires five minutes after creation. An automatic cleanup job deletes the task data. Ordinary synchronous planning does not create a task.</p>
         <p>For service updates, your client may keep a cursor for 30 minutes to check for changes in public data for a region or route. Transit MCP does not track your location or contact you in the background.</p>
         <p>Coordinates, place queries, transit references, and itineraries are processed only to answer your request and are excluded from application telemetry. Personal aliases such as home and work are resolved by your client and are not stored by Transit MCP.</p>
       </section>

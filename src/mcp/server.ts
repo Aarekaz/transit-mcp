@@ -2,7 +2,9 @@ import {
   McpServer,
   createRequestStateCodec,
   type RequestStateCodec,
+  type ServerExtension,
 } from '@modelcontextprotocol/server';
+import { createPublicExtensions, PlanTasks } from './public-extensions';
 import { createTransitEvents } from './events';
 import { transitSkills } from './skills';
 import { SERVER_VERSION } from '../config';
@@ -91,6 +93,7 @@ function registerMetroFeatures(
 export function createMetroMcpServer(
   context: MetroMcpContext,
   verifyState?: RequestStateCodec['verify'],
+  additionalExtensions: ServerExtension[] = createPublicExtensions(context),
 ): McpServer {
   const stateCodec = createRequestStateCodec<MetroRequestState>({
     key: context.env.MCP_REQUEST_STATE_KEY,
@@ -105,7 +108,7 @@ export function createMetroMcpServer(
     },
     {
       instructions: serverInstructions(context.env),
-      extensions: [transitSkills, createTransitEvents(context)],
+      extensions: [transitSkills, createTransitEvents(context), ...additionalExtensions],
       capabilities: {
         extensions: {
           'io.modelcontextprotocol/ui': {
@@ -133,7 +136,7 @@ export function createMetroMcpServer(
   );
 
   registerMetroFeatures(server, context, stateCodec);
-  registerGlobalTools(server, context, stateCodec);
+  registerGlobalTools(server, context, stateCodec, additionalExtensions.find(extension => extension instanceof PlanTasks));
   registerTransitBoardApp(server, context);
   registerResources(server, context);
   registerPrompts(server);

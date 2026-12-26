@@ -59,7 +59,8 @@ export function getServerInfo(baseUrl: string, timestamp = new Date().toISOStrin
       resources: {},
       prompts: {},
     },
-    modernExtensions: { skills: ['transit-mcp'], events: ['transit.service_changed'] },
+    modernExtensions: { skills: ['transit-mcp'], events: ['transit.service_changed'],
+      ...(env?.JOURNEY_TASKS ? { tasks: { tools: ['plan_trip'], ttlMs: 300_000, notifications: true } } : {}) },
     cities,
     stats: {
       stationAndLineScope: 'DC Metrorail and NYC Subway only',
@@ -80,7 +81,7 @@ export function getServerInfo(baseUrl: string, timestamp = new Date().toISOStrin
       note: 'MCP stateless Streamable HTTP transport with request-scoped JSON or SSE responses.',
       supportsJSON: true,
       supportsSSEResponses: true,
-      supportsServerPush: false,
+      supportsServerPush: Boolean(env?.JOURNEY_TASKS),
       supportsResumability: false
     },
     authentication: { type: 'none' },

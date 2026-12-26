@@ -38,6 +38,7 @@ export interface Env extends CoverageWorkerBindings {
   WMATA_API_KEY: string;           // DC Metro (WMATA) API key (secret)
   MTA_BUS_API_KEY?: string;        // MTA Bus Time key (secret); NYC bus realtime stays off without it
   REGION_FEED_HUB?: DurableObjectNamespace;
+  JOURNEY_TASKS?: DurableObjectNamespace<import('./mcp/journey-task').JourneyTask>;
   /** Edge schedule refresh (Cloudflare Workflow). */
   TRANSIT_REFRESH?: Workflow;
   TRANSIT_ARTIFACTS?: R2Bucket;

@@ -129,7 +129,9 @@ describe('release operator documentation', () => {
     expect(publicDocs).toMatch(/GET[^.]*`?405`?/i);
     expect(publicDocs).not.toMatch(/GET\/POST<\/span><code>\/sse|stateful|resume conversations|live sessions/i);
     expect(publicDocs).toMatch(/request-scoped stateless runtime/i);
-    expect(publicDocs).toMatch(/does not support resumability or server push/i);
+    expect(publicDocs).toMatch(/Streams cannot be resumed/i);
+    expect(publicDocs).toContain('<code>subscriptions/listen</code>');
+    expect(publicDocs).toMatch(/Keep the task ID private.*five minutes/i);
     expect(publicDocs).toMatch(/Cloudflare Rate Limit binding/i);
     expect(publicDocs).toMatch(/inactive <code>MetroMcpAgent<\/code> rollback class and <code>v1<\/code> migration/i);
   });
