@@ -77,4 +77,18 @@ On December 26, 2026, the local build, 1,156 unit and integration tests, 38 Work
 
 The official score belongs to the diagnostic build. The fixture scenarios include media samples and requests for client sampling, roots and elicitation. The 18-tool production server intentionally omits these exercises. Optional Tasks and pending scenarios remain outside the required score.
 
-Production acceptance requires a post-refresh report from this version, published service dates in all three regions, actual departures and open journeys, plus direct HTTP checks of the public catalog and client-held rechecks.
+## Production verification on December 26, 2026
+
+Cloudflare deployed version `e7880a0e-767d-4556-b80d-7871197402df` from `19db4a4` at 17:47 UTC. The deployment received 100% of traffic. The deployed asset bodies matched all 30 local files, including the existing IndexNow verification response. The video range request returned 206.
+
+The [deep health probe](https://transitmcp.com/health/deep) at 17:50:32 UTC returned HTTP 200 on 6.2.0. All 15 checks passed and all 12 feeds were current. The probe obtained live DC and New York journeys and two scheduled SF journeys. Separate requests to [the public endpoint](https://transitmcp.com/mcp) returned the following results. These observations are time-specific.
+
+| Journey | Open search | Departures with live predictions | Deadline and compact recheck |
+| --- | --- | --- | --- |
+| Metro Center to Union Station | 3 options, real time | 5 of 6 | Valid, real time |
+| SFO to Powell St | 2 options, real time | 6 of 6 | Valid, real time |
+| Times Sq to 14 St–Union Sq | 3 options, real time | 5 of 6 | Valid, scheduled basis |
+
+All three deadline calls used a 45-second boarding buffer. All three full itinerary rechecks were valid with real-time evidence. New York reported a stale component in some alert responses. Two BART lines returned zero current vehicle observations. The same regional snapshot returned 14 vehicles on Muni 38, 19 on Muni 14 and six on AC Transit 51B. Empty position results cannot establish that a train is absent.
+
+Modern and legacy tool listings returned 18 read-only tools and no diagnostics. The server card, 3 prompts, 5 resource templates, 3 listed resources, legacy domain, event cursor renewal and byte-identical skill served via HTTPS and MCP passed. The production Transit Board resource rendered the live SFO journey at 320 pixels in the Chromium reference host and its recheck returned a valid live arrival. This checks the reference host, not individual third-party clients. No external notifications were sent.

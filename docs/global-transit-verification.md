@@ -1,5 +1,9 @@
 # Global transit verification and launch decision
 
+For the deployed service see [December 26 verification](rider-workflows.md#production-verification-on-december-26-2026) and [schedule recovery](schedule-readiness.md). The activation decisions below describe the original rollout.
+
+## Historical scope
+
 Recorded 2026-10-18 for the global transit branch. SF remains **dark** in both checked-in environments. DC/NYC global planning defaults off. This package makes no production deployment, live SF availability, or official-planner agreement claim. Thirteen legacy contracts plus exactly five global tools remain the public schema boundary.
 
 ## Evidence classes

@@ -21,3 +21,22 @@ Journey probes run daily at 16:00 and 22:00 UTC, with hourly retries on failure.
 3. **SF Bay.** The 511 archive check stores new archives but leaves compilation offline. Use the same official archive and extracted tables with the matching MobilityData report and system errors report. Use the [partitioned build](../scripts/build-transit-artifact.ts) for `sfbay` and `sf511`. The [documented regional build](sfbay-rollout.md#launch-evidence-2026-10-19-production-sf-dark) used one-hour bands and 12 agency groups. Keep the reviewed [validator exceptions](../data/sfbay-validator-allowlist.json) tied to the inputs that build actually omits. Check report identity, validity and the current service window before publishing.
 4. **Check the local build.** Run `bun scripts/check-schedule-readiness.ts <build-directory>`. An optional second argument sets the instant, e.g. `2026-12-27T10:00:00-08:00`. This reads only the local canonical manifest and exits nonzero for any feed needing attention. It cannot verify the individual objects, external validator results or live matching.
 5. **Verify recovery after an authorized publication.** Confirm the new dates on deep health and run departures and a journey for the affected feed. During service hours the SF open search from SFO to Powell St must produce an itinerary. A successful guided retry appears separately and leaves a failed open search visible.
+
+## December 26 recovery and renewal
+
+WMATA removed the temporary SHUTTLE route. A seven-to-six route change now passes only when all six named rail lines still have usable trips on present or future dates. The ordinary stop, service-volume and live matching checks remain. The guarded DC refresh passed its live check. Metrobus retained its own schedule. A later poll matched 95 of 96 eligible rail trips. Rail runs through January 1 and bus through January 2.
+
+The December 22 LIRR build rejected a zero-trip December 21. A new run on December 26 passed the original guard and live check, extending service through January 2. A completed rejection can be reconsidered once per later day when no more than two days of the published window remain.
+
+The SF Bay archive collected December 26 at 13:40 UTC produced 3,595 timetable files and both search indexes. The 716 compact files for December 25–27 were prebuilt using the same planner encoder. The pointer was changed only after verifying the uploaded bytes and retaining the previous version. A poll matched 2,174 of 2,177 eligible trips. The regional build covers December 25 through January 7. Seven smaller operators have no service in the January 1–7 calendars in this archive. Check their next publication before New Year.
+
+### Prepare the next 511 build
+
+Run from the repository root with Bun, Node, Java, authenticated Wrangler and the [MobilityData 8.0.1 CLI jar](https://github.com/MobilityData/gtfs-validator/releases/tag/v8.0.1). The script checks the pinned jar digest, reads the archive already collected by the Worker and validates that exact input in US mode. It compiles yesterday through 12 days ahead in Pacific time, checks the manifest and prints a private local build directory. It makes no production changes.
+
+```sh
+bun scripts/prepare-sfbay.ts /path/to/gtfs-validator-8.0.1-cli.jar
+bun scripts/publish-transit-artifact.ts "$build" transit-mcp-artifacts --remote --dry-run
+```
+
+Set `build` to the printed output directory for the second command. Inspect any validator changes and service gaps before publishing. The 311 exception applies only to the verified SF agency phone field. Review the allowlist before March 5, 2027. Keep the existing publication and rollback checks. The archive collection is automatic. Validation and publication remain operator-run. After publication the Worker builds up to 120 missing compact files per coverage per tick. Wait for real open journeys and fresh trip matching before declaring recovery.

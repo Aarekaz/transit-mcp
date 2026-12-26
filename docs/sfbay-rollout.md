@@ -1,5 +1,9 @@
 # SF Bay regional transit rollout
 
+For the deployed service see [December 26 verification](rider-workflows.md#production-verification-on-december-26-2026) and [schedule recovery](schedule-readiness.md). The activation decisions below describe the original rollout.
+
+## Historical scope
+
 SF Bay support is in development. The checked-in production and preview configurations both use `SFBAY_MODE=dark`. No deployment or provider-data publication was performed for this verification package. The [verification record](global-transit-verification.md) distinguishes synthetic tests, local protocol checks, dry-run packaging, and missing live evidence.
 
 ## Stable tools, conditional data
