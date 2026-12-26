@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "313c4e6e881f1e07c880d7230541200a",
+  "name": "transit-sf511-publisher",
+  "main": "src/sf-publisher.ts",
+  "compatibility_date": "2026-04-07",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "transit-mcp-artifacts" }],
+  "durable_objects": { "bindings": [
+    { "name": "HUB", "class_name": "RegionFeedHub", "script_name": "metro-mcp" }
+  ] },
+  "triggers": { "crons": ["*/5 * * * *"] }
+}

@@ -10,6 +10,7 @@
         "@modelcontextprotocol/server": "2.6.0",
         "agents": "0.28.1",
         "gtfs-realtime-bindings": "^1.1.1",
+        "jose": "6.2.3",
         "zod": "4.4.3",
       },
       "devDependencies": {

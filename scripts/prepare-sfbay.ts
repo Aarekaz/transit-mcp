@@ -13,7 +13,10 @@ const jar = process.argv[2];
 if (!jar) throw new Error('Usage: bun scripts/prepare-sfbay.ts <gtfs-validator-8.0.1-cli.jar>');
 const digest = async (file: string) => sha256(new Uint8Array(await Bun.file(file).arrayBuffer()));
 if (await digest(jar) !== '19293ddd9b6f954f216d4f12054bd8a3232921751c4484339e339764a91000e2') throw new Error('Unexpected validator binary');
-const dir = await realpath(await mkdtemp(join(tmpdir(), 'transit-sf511-')));
+// The Actions runner has already retrieved these two inputs through the
+// restricted publisher. Local runs keep using the operator's Wrangler session.
+const staged = process.argv[3];
+const dir = await realpath(staged ?? await mkdtemp(join(tmpdir(), 'transit-sf511-')));
 const archive = join(dir, 'sf511.zip'), report = join(dir, 'report'), build = join(dir, 'build');
 console.info('Local workspace', dir);
 async function run(cmd: string[], env: Record<string, string> = {}) {
@@ -23,10 +26,10 @@ async function run(cmd: string[], env: Record<string, string> = {}) {
 const bucket = 'transit-mcp-artifacts';
 const get = (name: string, file: string) => run(['node', 'node_modules/wrangler/bin/wrangler.js', 'r2', 'object', 'get',
   `${bucket}/sources/sfbay/${name}`, '--remote', '--file', file]);
-await get('state.json', join(dir, 'state.json'));
+if (!staged) await get('state.json', join(dir, 'state.json'));
 const { sha256: hash, retrievedAt } = await Bun.file(join(dir, 'state.json')).json();
 if (!/^[a-f0-9]{64}$/.test(hash) || !Number.isFinite(Date.parse(retrievedAt))) throw new Error('Invalid 511 source identity');
-await get(`${hash}.zip`, archive);
+if (!staged) await get(`${hash}.zip`, archive);
 if (await digest(archive) !== hash) throw new Error('511 archive digest mismatch');
 await run(['java', '-Xmx12g', '-jar', jar, '-i', archive, '-o', report, '-t', '6', '-c', 'us', '-svu']);
 const reportFile = join(report, 'report.json');
