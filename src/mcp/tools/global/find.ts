@@ -16,7 +16,8 @@ export const findOutput = z.strictObject({ ...resultShape, coverages: z.array(z.
   available: z.boolean().describe('Region enabled for discovery. Check scheduleReadiness for time-sensitive journeys.'),
   scheduleReadiness: z.strictObject({ localDate: z.string(), feeds: z.array(z.strictObject({
     feedId: z.string(), status: z.enum(SCHEDULE_STATES), through: z.string().nullable(),
-  })) }).optional().describe('Published schedule dates (YYYYMMDD, inclusive). Expiring means today or tomorrow is the last day. Live data and actual trips require their own checks.'),
+  })), calendarSupplement: z.strictObject({ startDate: z.string(), endDate: z.string(), operators: z.array(z.string()) })
+    .optional().describe('Operator timetables used to fill gaps in the regional calendar, by agency ID and inclusive dates.') }).optional().describe('Published schedule dates (YYYYMMDD, inclusive). Expiring means today or tomorrow is the last day. Live data and actual trips require their own checks.'),
   capabilities: z.strictObject({ schedules: z.boolean(), realtimeDepartures: z.boolean(), alerts: z.boolean(), vehicles: z.boolean(), planning: z.boolean(), accessibility: z.boolean() }) })),
   candidates: z.array(candidateSchema), entities: z.array(entitySchema), clientCoordinates: coordinatesSchema.nullable(),
   suggestions: z.array(candidateSchema).optional().describe('When no name matches: the closest stop names, not matches. Confirm one with the rider, or retry with the official station name.') });

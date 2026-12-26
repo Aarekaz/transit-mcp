@@ -58,6 +58,7 @@ export function getServerInfo(baseUrl: string, timestamp = new Date().toISOStrin
       tools: {},
       resources: {},
       prompts: {},
+      completions: {},
     },
     modernExtensions: { skills: ['transit-mcp'], events: ['transit.service_changed'],
       ...(env?.JOURNEY_TASKS ? { tasks: { tools: ['plan_trip'], ttlMs: 300_000, notifications: true } } : {}) },

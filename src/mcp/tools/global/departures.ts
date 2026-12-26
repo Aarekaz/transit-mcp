@@ -10,7 +10,7 @@ import { DecodedShardCache } from '../../../transit/planner/schedule-index';
 import { sanitizeTransitText } from '../../../transit/gtfs/realtime/freshness';
 import { stopAccess } from '../../../transit/accessibility/equipment';
 import type { ScheduleTrip } from '../../../transit/gtfs/static/schema';
-import { complete, MAX_DISCOVERY_CANDIDATES, closestStops, judgedAt, localTime, residentShards, TransitToolError, asTransitRef, boundedText, checkState, coverageSchema, guarded, instantSchema, knownEntity, loadData, metadata, readFeed, realtimeSource, resultShape, complexStations, routeName, stopPlaces, ambiguousPlaces, describeCandidate, candidateSchema, stationAgencies, unavailable, validRef, type TransitData } from './shared';
+import { complete, MAX_DISCOVERY_CANDIDATES, closestStops, judgedAt, localTime, residentShards, TransitToolError, asTransitRef, boundedText, checkState, coverageSchema, guarded, instantSchema, knownEntity, loadData, metadata, scheduleNotes, readFeed, realtimeSource, resultShape, complexStations, routeName, stopPlaces, ambiguousPlaces, describeCandidate, candidateSchema, stationAgencies, unavailable, validRef, type TransitData } from './shared';
 import { getCoverage } from '../../../transit/core/coverage';
 
 const departureShape = { tripRef: z.string(), serviceDate: z.string(), routeRef: z.string(), routeName: z.string().describe('Public route name, e.g. "1", "A" or "Red".'),
@@ -102,8 +102,13 @@ export async function departureBoard(context: MetroMcpContext, args: z.infer<typ
     // Predictions can reorder any scheduled page. Exhaust the bounded window before ranking.
     for await (const page of pages) { handler.mcpReq.signal.throwIfAborted(); schedule = page; scheduled.push(...page.departures); }
     if (!schedule) throw new Error('Missing departure scan');
+    // GTFS can allow pickup at the very last call. Keep that call for arrivals,
+    // but boarding it cannot take the rider anywhere, even on a loop.
+    const terminals = new Map<string, number>();
     const trips = new Map<string, Pick<ScheduleTrip, 'headsign' | 'directionId' | 'routeRef' | 'stopTimes'>>();
     for (const shard of decoded.shards()) for (const trip of shard.trips) {
+      const last = trip.stopTimes.at(-1);
+      if (last && trip.stopTimes.length > 1 && relevantStops.has(last.stopRef)) terminals.set(trip.ref, last.sequence);
       const stopTimes = trip.stopTimes.filter(call => relevantStops.has(call.stopRef) || destinationStops.has(call.stopRef));
       if (stopTimes.length) trips.set(trip.ref, { headsign: trip.headsign, directionId: trip.directionId, routeRef: trip.routeRef, stopTimes });
     }
@@ -112,6 +117,10 @@ export async function departureBoard(context: MetroMcpContext, args: z.infer<typ
     // Provider stop IDs repeat across feeds (LIRR 101 is not subway 101): read this stop's feed only.
     const feed = await readFeed<NormalizedStopUpdate>(context, data, 'trip_updates', nowSeconds, handler.mcpReq.signal, relevantProviderIds, [stop.feed]);
     const meta = metadata(stop.coverage, data, now);
+    const routes = new Set(data.indexes.flatMap(index => index.routes.filter(route => boardRoutes.has(route.ref) &&
+      (!args.routeRefs || args.routeRefs.includes(route.ref)) && (!args.agencyRefs || args.agencyRefs.includes(route.agencyRef))).map(route => route.ref)));
+    const notes = scheduleNotes(data, args.at ?? now, args.windowSeconds, routes);
+    meta.attribution.push(...notes.attribution);
     const sources = [...meta.sources, ...realtimeSource(data, feed, 'trip_updates', nowSeconds)];
     // Duplicated and replacement service rewrite canonical calls in ways this board
     // cannot yet prove: refuse it rather than hide service or resurrect replaced calls.
@@ -180,7 +189,7 @@ export async function departureBoard(context: MetroMcpContext, args: z.infer<typ
     }
     const start = Date.parse(args.at ?? now), end = start + args.windowSeconds * 1000, direction = args.selection === 'last' ? -1 : 1;
     const time = (row: Unnamed<z.infer<typeof departureSchema>>) => Date.parse(row.predictedTime ?? row.scheduledTime!);
-    departures = departures.filter(row => time(row) >= start && time(row) < end).sort((a, b) => direction * (time(a) - time(b)) || a.tripInstanceRef.localeCompare(b.tripInstanceRef) ||
+    departures = departures.filter(row => terminals.get(row.tripRef) !== row.stopSequence && time(row) >= start && time(row) < end).sort((a, b) => direction * (time(a) - time(b)) || a.tripInstanceRef.localeCompare(b.tripInstanceRef) ||
       (a.stopSequence ?? -1) - (b.stopSequence ?? -1) || a.stopRef.localeCompare(b.stopRef)).slice(0, args.limit);
     // Human-readable names beside the opaque references, so a model can answer directly.
     const routeNames = new Map(data.indexes.flatMap(index => index.routes).map(route => [route.ref as string, routeName(route)]));
@@ -194,7 +203,11 @@ export async function departureBoard(context: MetroMcpContext, args: z.infer<typ
     const withArrival = (row: Unnamed<z.infer<typeof departureSchema>>) => ({ ...named(row), scheduledTime: localTime(row.scheduledTime, row.agencyTimezone), predictedTime: localTime(row.predictedTime, row.agencyTimezone),
       arrival: row.arrival ? { ...row.arrival, scheduledTime: localTime(row.arrival.scheduledTime, row.agencyTimezone), predictedTime: localTime(row.arrival.predictedTime, row.agencyTimezone), stopName: arrivalStation(row.arrival.stopRef) } : null });
     // Frequency templates have no instance times; keep those that serve the destination later.
-    const windows = toWithin ? schedule.frequencyWindows.filter(window => trips.get(window.tripRef)?.stopTimes.some(call => call.sequence > window.stopSequence && destinationStops.has(call.stopRef) && call.dropOffType !== 1)) : schedule.frequencyWindows;
+    const windows = schedule.frequencyWindows.filter(window => terminals.get(window.tripRef) !== window.stopSequence &&
+      (!toWithin || trips.get(window.tripRef)?.stopTimes.some(call => call.sequence > window.stopSequence && destinationStops.has(call.stopRef) && call.dropOffType !== 1)));
+    if (notes.unconfirmed && !departures.length && !windows.length) {
+      return { ...meta, sources, status: 'unavailable' as const, reasons: ['COVERAGE_UNAVAILABLE' as const], departures: [], frequencyWindows: [] };
+    }
     return { ...meta, sources,
       status: departures.some(row => row.status === 'realtime') ? 'realtime' as const : schedule.status, reasons: [...new Set([...schedule.reasons, ...feed.reasons])],
       departures: departures.map(withArrival), frequencyWindows: windows.map(named), ...(otherStations.length ? { otherStations } : {}) };

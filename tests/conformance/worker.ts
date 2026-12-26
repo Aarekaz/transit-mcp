@@ -12,7 +12,7 @@ export { RegionFeedHub, JourneyTask } from '../../src/index';
 // SDK task timers, input promises and cancellation signals must all belong
 // to one I/O context. A local Durable Object owns those for one referee run.
 export class DiagnosticTaskStore extends DurableObject implements TaskStore {
-  readonly #store = new InMemoryTaskStore();
+  readonly #store = new InMemoryTaskStore({ createTaskId: () => `fixture-${crypto.randomUUID()}` });
   async create(...args: Parameters<TaskStore['create']>) {
     const task = await this.#store.create(...args);
     const handle = this.#store.handle(task.taskId);
@@ -33,8 +33,15 @@ export default {
     if (env.ENVIRONMENT !== 'development' || new URL(request.url).hostname !== '127.0.0.1') {
       return Promise.resolve(new Response(null, { status: 403 }));
     }
+    // Use the unmodified product entrypoint for subscriptions and rider task
+    // follow-ups. The SDK still validates the routing header against the body.
+    const method = request.headers.get('Mcp-Method');
+    const taskLookup = method?.startsWith('tasks/');
+    if (method === 'subscriptions/listen' || (taskLookup && !request.headers.get('Mcp-Name')?.startsWith('fixture-'))) {
+      return worker.fetch(request, env, ctx);
+    }
     return worker.fetch(request, env, ctx, context => createDiagnosticServer({
-      ...context, taskStore: env.DIAGNOSTIC_TASKS.get(env.DIAGNOSTIC_TASKS.idFromName('local')),
+      ...context, taskLookup, taskStore: env.DIAGNOSTIC_TASKS.get(env.DIAGNOSTIC_TASKS.idFromName('local')),
     }));
   },
 };

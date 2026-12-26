@@ -1,1047 +1,605 @@
 {
-  "profile": "transit-mcp-2026-07-28-v2",
+  "profile": "transit-mcp-2026-07-28-v3",
+  "revision": "2026-07-28",
+  "refereeVersion": "0.2.0-alpha.11",
+  "requirementsSha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",
   "refereeSha256": "a10085d0cfc9dd9192cc227f0f4dd6f1af9a94f6a0d3e30af08d4a0bcf268aae",
-  "inventoryPolicy": "Complete 112-record inventory for the fixed product capability/absent-diagnostic branches. Conditional branches changing the emitted check set require explicit profile review; no inferred omissions. The repeated meta-invalid ID is unique by details.fieldIssue. WARNING/INFO are allowed only at explicitly enumerated checks.",
-  "diagnosticFollowups": {
-    "input-required-result-basic-elicitation": ["sep-2322-elicitation-complete"],
-    "input-required-result-basic-sampling": ["sep-2322-sampling-complete"],
-    "input-required-result-basic-list-roots": ["sep-2322-list-roots-complete"],
-    "input-required-result-request-state": ["sep-2322-request-state-complete"],
-    "input-required-result-multiple-input-requests": ["sep-2322-multiple-inputs-complete"],
-    "input-required-result-multi-round": ["sep-2322-multi-round-r2", "sep-2322-multi-round-r3"],
-    "input-required-result-non-tool-request": ["sep-2322-non-tool-complete"]
-  },
+  "inventoryPolicy": "Run the entire frozen suite on the local product plus fixtures. Repeat catalog-independent scenarios on the native product. Both must pass. Also require the complete bare-catalog regression control and preserve its raw result.",
+  "nativeScenarios": [
+    "tools-list",
+    "server-sse-multiple-streams",
+    "resources-list",
+    "sep-2164-resource-not-found",
+    "prompts-list",
+    "dns-rebinding-protection",
+    "caching",
+    "input-required-result-unsupported-methods",
+    "http-header-validation"
+  ],
   "diagnosticWarnings": [
     "sep-2575-server-sends-prompts-list-changed-on-subscription",
     "sep-2575-server-sends-tools-list-changed-on-subscription"
   ],
-  "experimentalChecks": {
-    "tasks-lifecycle": [
-      ["tasks-sync-tool-call", "TasksSyncToolCall"],
-      ["sep-2663-result-type-task-on-create", "TasksServerTaskCreation"],
-      ["sep-2663-tasks-get-status-working", "TasksGetDuringWorking"],
-      ["sep-2663-tasks-get-status-completed", "TasksGetTerminalInlinedResult"],
-      ["sep-2663-tool-error-uses-completed-status", "TasksToolErrorCompletedIsError"],
-      ["sep-2663-tasks-get-status-failed", "TasksProtocolErrorFailedShape"],
-      ["sep-2663-cancel-ack-empty-result", "TasksCancelEmptyAck"],
-      ["tasks-cancel-terminal-idempotent-ack", "TasksCancelTerminalIdempotentAck"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-capability-negotiation": [
-      ["tasks-extension-advertised", "TasksExtensionAdvertised"],
-      ["sep-2663-tasks-methods-non-declaring", "TasksMethodsGatedWithoutExtension"],
-      ["sep-2663-server-rejects-undeclared-client", "TasksToolsCallWithoutExtensionSync"],
-      ["tasks-per-request-meta-opt-in", "TasksPerRequestMetaOptIn"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-wire-fields": [
-      ["tasks-wire-field-renames", "TasksWireFieldRenames"],
-      ["tasks-no-early-ttl-expiry", "TasksNoEarlyTtlExpiry"],
-      ["tasks-no-related-task-meta-on-inlined-result", "TasksNoRelatedTaskMetaOnInlinedResult"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-request-state-removal": [
-      ["tasks-create-result-no-request-state", "TasksCreateResultNoRequestState"],
-      ["tasks-get-detailed-no-request-state", "TasksGetDetailedNoRequestState"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-mrtr-input": [
-      ["sep-2663-tasks-get-status-input-required", "TasksMRTRInputRequestsOnTasksGet"],
-      ["tasks-mrtr-tasks-update-resumes", "TasksMRTRTasksUpdateResumes"],
-      ["tasks-mrtr-partial-fulfillment", "TasksMRTRPartialFulfillment"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-request-headers": [
-      ["tasks-headers-tolerate-mcp-method-on-tools-call", "TasksHeadersTolerateMcpMethodOnToolsCall"],
-      ["sep-2663-routing-headers-accepted-on-tasks-get", "Sep2663RoutingHeadersAcceptedOnTasksGet"],
-      ["tasks-headers-reject-mismatched-method", "TasksHeadersRejectMismatchedMethod"],
-      ["sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get", "Sep2663ServerRejectsMismatchedMcpNameOnTasksGet"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-dispatch-and-envelope": [
-      ["sep-2663-tasks-result-removed-method-not-found", "TasksRemovedTasksResult"],
-      ["tasks-removed-tasks-list", "TasksRemovedTasksList"],
-      ["tasks-server-directed-creation-no-hint", "TasksServerDirectedCreationNoHint"],
-      ["sep-2663-legacy-task-param-ignored", "TasksLegacyTaskParamIgnored"],
-      ["tasks-immediate-result-shortcut", "TasksImmediateResultShortcut"],
-      ["tasks-result-type-complete-on-non-task-responses", "TasksResultTypeCompleteOnNonTaskResponses"],
-      ["sep-2663-durable-create-strong-consistency", "TasksStrongConsistencyImmediateGet"],
-      ["sep-2663-tasks-get-invalid-task-id-32602", "TasksGetUnknownTaskIdRejected"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-status-notifications": [
-      ["tasks-status-notifications", "TasksStatusNotificationsScenario"]
-    ],
-    "tasks-required-task-error": [
-      ["sep-2663-server-returns-missing-capability-when-required", "Sep2663ServerReturnsMissingCapabilityWhenRequired"],
-      ["sep-2663-server-returns-missing-capability-data-shape", "Sep2663ServerReturnsMissingCapabilityDataShape"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-mrtr-composition": [
-      ["sep-2663-mrtr-synchronous-before-task-creation", "Sep2663MrtrSynchronousBeforeTaskCreation"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "json-schema-2020-12": [
-      ["json-schema-2020-12-tool-found", "JsonSchema2020_12ToolFound"],
-      ["json-schema-2020-12-$schema", "JsonSchema2020_12$Schema"],
-      ["json-schema-2020-12-$defs", "JsonSchema2020_12$Defs"],
-      ["json-schema-2020-12-additionalProperties", "JsonSchema2020_12AdditionalProperties"],
-      ["sep-2106-composition-keywords-preserved", "JsonSchema2020_12CompositionKeywords"],
-      ["sep-2106-conditional-keywords-preserved", "JsonSchema2020_12ConditionalKeywords"],
-      ["sep-2106-anchor-keyword-preserved", "JsonSchema2020_12AnchorKeyword"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "http-header-validation": [
-      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMismatchedMethodHeader"],
-      ["sep-2243-server-reject-error-code", "ServerRejectsMismatchedMethodHeaderErrorCode"],
-      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMissingMethodHeader"],
-      ["sep-2243-server-reject-error-code", "ServerRejectsMissingMethodHeaderErrorCode"],
-      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMismatchedNameHeader"],
-      ["sep-2243-server-reject-error-code", "ServerRejectsMismatchedNameHeaderErrorCode"],
-      ["sep-2243-server-accepts-whitespace-header-value", "ServerAcceptsWhitespaceHeaderValue"],
-      ["sep-2243-server-reject-invalid-headers", "ServerRejectsMissingNameHeader"],
-      ["sep-2243-server-reject-error-code", "ServerRejectsMissingNameHeaderErrorCode"],
-      ["sep-2243-header-name-case-insensitive", "ServerAcceptsLowercaseHeaderName"],
-      ["sep-2243-header-name-case-insensitive", "ServerAcceptsUppercaseHeaderName"],
-      ["sep-2243-server-reject-invalid-headers", "ServerRejectsCaseMismatchValue"],
-      ["sep-2243-server-reject-error-code", "ServerRejectsCaseMismatchValueErrorCode"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "http-custom-header-server-validation": [
-      ["sep-2243-server-decode-base64", "ServerAcceptsValidBase64"],
-      ["sep-2243-server-reject-invalid-param-chars", "ServerRejectsInvalidBase64Padding"],
-      ["sep-2243-server-reject-param-mismatch", "ServerRejectsInvalidBase64PaddingErrorCode"],
-      ["sep-2243-server-reject-invalid-param-chars", "ServerRejectsInvalidBase64Chars"],
-      ["sep-2243-server-reject-param-mismatch", "ServerRejectsInvalidBase64CharsErrorCode"],
-      ["sep-2243-server-validate-param-match", "ServerLiteralMissingBase64Prefix"],
-      ["sep-2243-server-validate-param-match", "ServerLiteralMissingBase64Suffix"],
-      ["sep-2243-server-validate-param-match", "ServerRejectsMissingCustomHeader"],
-      ["sep-2243-server-reject-param-mismatch", "ServerRejectsMissingCustomHeaderErrorCode"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ]
-  },
-  "productExperimentalBranches": {
-    "tasks-lifecycle": [
-      ["tasks-sync-tool-call", "TasksSyncToolCall", "Tool greet not found"],
-      ["sep-2663-result-type-task-on-create", "TasksServerTaskCreation", "Tool slow_compute not found"],
-      ["sep-2663-tasks-get-status-working", "TasksGetDuringWorking", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
-      ["sep-2663-tasks-get-status-completed", "TasksGetTerminalInlinedResult", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
-      ["sep-2663-tool-error-uses-completed-status", "TasksToolErrorCompletedIsError", "Tool failing_job not found"],
-      ["sep-2663-tasks-get-status-failed", "TasksProtocolErrorFailedShape", "Tool protocol_error_job not found"],
-      ["sep-2663-cancel-ack-empty-result", "TasksCancelEmptyAck", "Tool slow_compute not found"],
-      ["tasks-cancel-terminal-idempotent-ack", "TasksCancelTerminalIdempotentAck", "Tool slow_compute not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-capability-negotiation": [
-      ["tasks-extension-advertised", "TasksExtensionAdvertised"],
-      ["sep-2663-tasks-methods-non-declaring", "TasksMethodsGatedWithoutExtension"],
-      ["sep-2663-server-rejects-undeclared-client", "TasksToolsCallWithoutExtensionSync", "Tool slow_compute not found"],
-      ["tasks-per-request-meta-opt-in", "TasksPerRequestMetaOptIn", "Tool slow_compute not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-wire-fields": [
-      ["tasks-wire-field-renames", "TasksWireFieldRenames", "Tool slow_compute not found"],
-      ["tasks-no-early-ttl-expiry", "TasksNoEarlyTtlExpiry", "Not testable: no task was created by the preceding step, so this check could not be exercised"],
-      ["tasks-no-related-task-meta-on-inlined-result", "TasksNoRelatedTaskMetaOnInlinedResult", "Tool slow_compute not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-request-state-removal": [
-      ["tasks-request-state-removal-setup", "TasksRequestStateRemovalSetup", "Tool slow_compute not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-mrtr-input": [
-      ["sep-2663-tasks-get-status-input-required", "TasksMRTRInputRequestsOnTasksGet", "Tool confirm_delete not found"],
-      ["tasks-mrtr-tasks-update-resumes", "TasksMRTRTasksUpdateResumes", "Tool confirm_delete not found"],
-      ["tasks-mrtr-partial-fulfillment", "TasksMRTRPartialFulfillment", "Tool multi_input not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-request-headers": [
-      ["tasks-headers-tolerate-mcp-method-on-tools-call", "TasksHeadersTolerateMcpMethodOnToolsCall", "Tool greet not found"],
-      ["sep-2663-routing-headers-accepted-on-tasks-get", "Sep2663RoutingHeadersAcceptedOnTasksGet", "Tool slow_compute not found"],
-      ["tasks-headers-reject-mismatched-method", "TasksHeadersRejectMismatchedMethod"],
-      ["sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get", "Sep2663ServerRejectsMismatchedMcpNameOnTasksGet", "routing-task fixture from Check 2 unavailable; cannot drive negative-path probe"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-dispatch-and-envelope": [
-      ["sep-2663-tasks-result-removed-method-not-found", "TasksRemovedTasksResult"],
-      ["tasks-removed-tasks-list", "TasksRemovedTasksList"],
-      ["tasks-server-directed-creation-no-hint", "TasksServerDirectedCreationNoHint", "Tool failing_job not found"],
-      ["sep-2663-legacy-task-param-ignored", "TasksLegacyTaskParamIgnored", "Tool greet not found"],
-      ["tasks-immediate-result-shortcut", "TasksImmediateResultShortcut", "Tool slow_compute not found"],
-      ["tasks-result-type-complete-on-non-task-responses", "TasksResultTypeCompleteOnNonTaskResponses", "Tool greet not found"],
-      ["sep-2663-durable-create-strong-consistency", "TasksStrongConsistencyImmediateGet", "Tool slow_compute not found"],
-      ["sep-2663-tasks-get-invalid-task-id-32602", "TasksGetUnknownTaskIdRejected"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-required-task-error": [
-      ["sep-2663-server-returns-missing-capability-when-required", "Sep2663ServerReturnsMissingCapabilityWhenRequired", "tools/call for failing_job returned error code -32602; spec requires -32021."],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "tasks-mrtr-composition": [
-      ["sep-2663-mrtr-synchronous-before-task-creation", "Sep2663MrtrSynchronousBeforeTaskCreation", "Tool test_tool_with_task not found"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "json-schema-2020-12": [
-      ["json-schema-2020-12-tool-found", "JsonSchema2020_12ToolFound", "Tool 'json_schema_2020_12_tool' not found. Available tools: get_station_predictions, search_stations, get_stations_by_line, get_all_stations, get_station_transfers, get_incidents, get_elevator_incidents, get_bus_predictions, get_bus_routes, get_bus_stops, get_bus_positions, get_train_positions, get_route_info, find_transit, plan_trip, get_departures, get_service_status, get_vehicle_status"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ],
-    "http-custom-header-server-validation": [
-      ["sep-2243-server-no-xmcp-tool", "HttpCustomHeaderServerNoTool", "Not testable: server exposes no tool with x-mcp-header annotations, so none of the custom-header validation requirements could be exercised"],
-      ["sep-2243-server-decode-base64", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
-      ["sep-2243-server-validate-param-match", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
-      ["sep-2243-server-reject-invalid-param-chars", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
-      ["sep-2243-server-reject-param-mismatch", "NotTestable", "Not testable: server exposes no tool with x-mcp-header annotations"],
-      ["wire-schema-valid", "WireSchemaValid"]
-    ]
-  },
   "taskNotificationSkip": "Skipped: SEP-2663 delivers notifications/tasks via the SEP-2575 subscriptions/listen stream, not via the tools/call POST SSE response that the prior harness observed. The harness needs a rewrite against the new channel; tracked as a follow-up.",
-  "requiredChecks": {
+  "fixtureOnlyScenarios": [
+    "input-required-result-missing-input-response",
+    "input-required-result-ignore-extra-params",
+    "input-required-result-validate-input",
+    "tasks-status-notifications"
+  ],
+  "bareControl": {
+    "minimumSuccesses": 109,
+    "warnings": [
+      "sep-2322-ignore-unexpected-params",
+      "sep-2322-missing-response-rerequests"
+    ],
+    "errors": {
+      "completion-complete": "Failed: Prompt test_prompt_with_arguments not found",
+      "sep-2243-server-no-xmcp-tool": "Not testable: server exposes no tool with x-mcp-header annotations, so none of the custom-header validation requirements could be exercised",
+      "sep-2243-server-decode-base64": "Not testable: server exposes no tool with x-mcp-header annotations",
+      "sep-2243-server-validate-param-match": "Not testable: server exposes no tool with x-mcp-header annotations",
+      "sep-2243-server-reject-invalid-param-chars": "Not testable: server exposes no tool with x-mcp-header annotations",
+      "sep-2243-server-reject-param-mismatch": "Not testable: server exposes no tool with x-mcp-header annotations",
+      "sep-2322-elicitation-incomplete": "JSON-RPC error: Tool test_input_required_result_elicitation not found",
+      "sep-2322-list-roots-incomplete": "JSON-RPC error: Tool test_input_required_result_list_roots not found",
+      "sep-2322-sampling-incomplete": "JSON-RPC error: Tool test_input_required_result_sampling not found",
+      "sep-2322-respect-client-capabilities": "JSON-RPC error: Tool test_input_required_result_capabilities not found",
+      "sep-2322-multi-round-r1": "Expected InputRequiredResult with inputRequests and requestState",
+      "sep-2322-multiple-inputs-incomplete": "JSON-RPC error: Tool test_input_required_result_multiple_inputs not found",
+      "sep-2322-non-tool-incomplete": "JSON-RPC error: Prompt test_input_required_result_prompt not found",
+      "sep-2322-request-state-incomplete": "JSON-RPC error: Tool test_input_required_result_request_state not found",
+      "sep-2322-result-type-included": "JSON-RPC error: Tool test_input_required_result_elicitation not found",
+      "sep-2322-reject-tampered-state": "Prerequisite failed: could not get initial InputRequiredResult with requestState",
+      "json-schema-2020-12-tool-found": "Tool 'json_schema_2020_12_tool' not found. Available tools: get_station_predictions, search_stations, get_stations_by_line, get_all_stations, get_station_transfers, get_incidents, get_elevator_incidents, get_bus_predictions, get_bus_routes, get_bus_stops, get_bus_positions, get_train_positions, get_route_info, find_transit, plan_trip, get_departures, get_service_status, get_vehicle_status",
+      "prompts-get-embedded-resource": "Failed: Prompt test_prompt_with_embedded_resource not found",
+      "prompts-get-simple": "Failed: Prompt test_simple_prompt not found",
+      "prompts-get-with-args": "Failed: Prompt test_prompt_with_arguments not found",
+      "prompts-get-with-image": "Failed: Prompt test_prompt_with_image not found",
+      "resources-read-binary": "Failed: Resource not found: test://static-binary",
+      "resources-read-text": "Failed: Resource not found: test://static-text",
+      "resources-templates-read": "Failed: Resource not found: test://template/123/data",
+      "sep-2575-server-rejects-undeclared-capability": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list and the probe call did not exercise it (required for the undeclared-capability rejection)",
+      "sep-2575-missing-capability-http-400": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list, so the -32021 HTTP status could not be validated",
+      "sep-2575-http-server-no-independent-requests-on-stream": "Not testable: server does not list the diagnostic tool 'test_streaming_elicitation' in tools/list, so the response stream could not be exercised",
+      "sep-2575-server-no-log-without-loglevel": "Not testable: server does not list the diagnostic tool 'test_logging_tool' in tools/list, so the no-log-without-logLevel requirement could not be exercised",
+      "sep-2663-server-rejects-undeclared-client": "Tool slow_compute not found",
+      "tasks-per-request-meta-opt-in": "Tool slow_compute not found",
+      "tasks-server-directed-creation-no-hint": "Tool failing_job not found",
+      "sep-2663-legacy-task-param-ignored": "Tool greet not found",
+      "tasks-immediate-result-shortcut": "Tool slow_compute not found",
+      "tasks-result-type-complete-on-non-task-responses": "Tool greet not found",
+      "sep-2663-durable-create-strong-consistency": "Tool slow_compute not found",
+      "tasks-sync-tool-call": "Tool greet not found",
+      "sep-2663-result-type-task-on-create": "Tool slow_compute not found",
+      "sep-2663-tasks-get-status-working": "Not testable: no task was created by the preceding step, so this check could not be exercised",
+      "sep-2663-tasks-get-status-completed": "Not testable: no task was created by the preceding step, so this check could not be exercised",
+      "sep-2663-tool-error-uses-completed-status": "Tool failing_job not found",
+      "sep-2663-tasks-get-status-failed": "Tool protocol_error_job not found",
+      "sep-2663-cancel-ack-empty-result": "Tool slow_compute not found",
+      "tasks-cancel-terminal-idempotent-ack": "Tool slow_compute not found",
+      "sep-2663-mrtr-synchronous-before-task-creation": "Tool test_tool_with_task not found",
+      "sep-2663-tasks-get-status-input-required": "Tool confirm_delete not found",
+      "tasks-mrtr-tasks-update-resumes": "Tool confirm_delete not found",
+      "tasks-mrtr-partial-fulfillment": "Tool multi_input not found",
+      "tasks-headers-tolerate-mcp-method-on-tools-call": "Tool greet not found",
+      "sep-2663-routing-headers-accepted-on-tasks-get": "Tool slow_compute not found",
+      "sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get": "routing-task fixture from Check 2 unavailable; cannot drive negative-path probe",
+      "tasks-request-state-removal-setup": "Tool slow_compute not found",
+      "sep-2663-server-returns-missing-capability-when-required": "tools/call for failing_job returned error code -32602; spec requires -32021.",
+      "tasks-wire-field-renames": "Tool slow_compute not found",
+      "tasks-no-early-ttl-expiry": "Not testable: no task was created by the preceding step, so this check could not be exercised",
+      "tasks-no-related-task-meta-on-inlined-result": "Tool slow_compute not found",
+      "tools-call-audio": "Failed: Tool test_audio_content not found",
+      "tools-call-embedded-resource": "Failed: Tool test_embedded_resource not found",
+      "tools-call-error": "Failed: Tool test_error_handling not found",
+      "tools-call-image": "Failed: Tool test_image_content not found",
+      "tools-call-mixed-content": "Failed: Tool test_multiple_content_types not found",
+      "tools-call-simple-text": "Failed: Tool test_simple_text not found",
+      "tools-call-with-progress": "Failed: Tool test_tool_with_progress not found"
+    },
+    "shortBranches": {
+      "http-custom-header-server-validation": [
+        ["sep-2243-server-no-xmcp-tool","HttpCustomHeaderServerNoTool"],
+        ["sep-2243-server-decode-base64","NotTestable"],
+        ["sep-2243-server-validate-param-match","NotTestable"],
+        ["sep-2243-server-reject-invalid-param-chars","NotTestable"],
+        ["sep-2243-server-reject-param-mismatch","NotTestable"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-basic-elicitation": [
+        ["sep-2322-elicitation-incomplete","InputRequiredResultElicitationIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-basic-list-roots": [
+        ["sep-2322-list-roots-incomplete","InputRequiredResultListRootsIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-basic-sampling": [
+        ["sep-2322-sampling-incomplete","InputRequiredResultSamplingIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-multi-round": [
+        ["sep-2322-multi-round-r1","InputRequiredResultMultiRoundR1"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-multiple-input-requests": [
+        ["sep-2322-multiple-inputs-incomplete","InputRequiredResultMultipleInputsIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-non-tool-request": [
+        ["sep-2322-non-tool-incomplete","InputRequiredResultNonToolIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "input-required-result-request-state": [
+        ["sep-2322-request-state-incomplete","InputRequiredResultRequestStateIncomplete"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "json-schema-2020-12": [
+        ["json-schema-2020-12-tool-found","JsonSchema2020_12ToolFound"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "tasks-request-state-removal": [
+        ["tasks-request-state-removal-setup","TasksRequestStateRemovalSetup"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ],
+      "tasks-required-task-error": [
+        ["sep-2663-server-returns-missing-capability-when-required","Sep2663ServerReturnsMissingCapabilityWhenRequired"],
+        ["wire-schema-valid","WireSchemaValid"]
+      ]
+    }
+  },
+  "originalProbeCount": 62,
+  "originalProbes": {
     "server-stateless": [
-      {
-        "id": "sep-2575-request-meta-invalid-missing-meta",
-        "fieldIssue": "missing-meta",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-meta-invalid-400",
-        "fieldIssue": "missing-meta",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-request-meta-invalid-missing-protocol-version",
-        "fieldIssue": "missing-protocol-version",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-meta-invalid-400",
-        "fieldIssue": "missing-protocol-version",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-request-meta-invalid-missing-client-capabilities",
-        "fieldIssue": "missing-client-capabilities",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-meta-invalid-400",
-        "fieldIssue": "missing-client-capabilities",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-request-meta-client-info-optional",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-implements-discover",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-identifies-in-result-meta",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-declares-prompts-in-discover",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-discover-capabilities-match-handlers",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-unsupported-version-error",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-unsupported-version-400",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-header-mismatch-400",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-rejects-undeclared-capability",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-missing-capability-http-400",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404-initialize",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404-ping",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404-logging-setlevel",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404-resources-subscribe",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404-resources-unsubscribe",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-method-not-found-404",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-no-independent-requests-on-stream",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-no-log-without-loglevel",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-sends-subscription-ack",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-tags-subscription-id",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-honors-notification-filter",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-sends-prompts-list-changed-on-subscription",
-        "statuses": [
-          "SUCCESS",
-          "WARNING",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-server-sends-tools-list-changed-on-subscription",
-        "statuses": [
-          "SUCCESS",
-          "WARNING",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2575-http-server-error-jsonrpc-id",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2575-server-rejects-undeclared-capability",
+      "sep-2575-missing-capability-http-400",
+      "sep-2575-http-server-no-independent-requests-on-stream",
+      "sep-2575-server-no-log-without-loglevel"
     ],
     "completion-complete": [
-      {
-        "id": "completion-complete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "tools-list": [
-      {
-        "id": "tools-list",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "tools-name-format",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "completion-complete"
     ],
     "tools-call-simple-text": [
-      {
-        "id": "tools-call-simple-text",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-simple-text"
     ],
     "tools-call-image": [
-      {
-        "id": "tools-call-image",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-image"
     ],
     "tools-call-audio": [
-      {
-        "id": "tools-call-audio",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-audio"
     ],
     "tools-call-embedded-resource": [
-      {
-        "id": "tools-call-embedded-resource",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-embedded-resource"
     ],
     "tools-call-mixed-content": [
-      {
-        "id": "tools-call-mixed-content",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-mixed-content"
     ],
     "tools-call-error": [
-      {
-        "id": "tools-call-error",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-error"
     ],
     "tools-call-with-progress": [
-      {
-        "id": "tools-call-with-progress",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "server-sse-multiple-streams": [
-      {
-        "id": "server-accepts-multiple-post-streams",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "server-sse-streams-functional",
-        "statuses": [
-          "INFO"
-        ],
-        "detailsEquals": {
-          "numSseStreams": 0
-        }
-      }
-    ],
-    "resources-list": [
-      {
-        "id": "resources-list",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "tools-call-with-progress"
     ],
     "resources-read-text": [
-      {
-        "id": "resources-read-text",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "resources-read-text"
     ],
     "resources-read-binary": [
-      {
-        "id": "resources-read-binary",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "resources-read-binary"
     ],
     "resources-templates-read": [
-      {
-        "id": "resources-templates-read",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "sep-2164-resource-not-found": [
-      {
-        "id": "sep-2164-no-empty-contents",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2164-error-code",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2164-data-uri",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "prompts-list": [
-      {
-        "id": "prompts-list",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "resources-templates-read"
     ],
     "prompts-get-simple": [
-      {
-        "id": "prompts-get-simple",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "prompts-get-simple"
     ],
     "prompts-get-with-args": [
-      {
-        "id": "prompts-get-with-args",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "prompts-get-with-args"
     ],
     "prompts-get-embedded-resource": [
-      {
-        "id": "prompts-get-embedded-resource",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "prompts-get-embedded-resource"
     ],
     "prompts-get-with-image": [
-      {
-        "id": "prompts-get-with-image",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "dns-rebinding-protection": [
-      {
-        "id": "localhost-host-rebinding-rejected",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "localhost-host-valid-accepted",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "caching": [
-      {
-        "id": "sep-2549-tools-list-caching-hints",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-prompts-list-caching-hints",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-resources-list-caching-hints",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-resources-templates-list-caching-hints",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-resources-read-caching-hints",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-ttl-non-negative",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2549-cache-scope-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "prompts-get-with-image"
     ],
     "input-required-result-basic-elicitation": [
-      {
-        "id": "sep-2322-elicitation-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-elicitation-incomplete"
     ],
     "input-required-result-basic-sampling": [
-      {
-        "id": "sep-2322-sampling-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-sampling-incomplete"
     ],
     "input-required-result-basic-list-roots": [
-      {
-        "id": "sep-2322-list-roots-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-list-roots-incomplete"
     ],
     "input-required-result-request-state": [
-      {
-        "id": "sep-2322-request-state-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-request-state-incomplete"
     ],
     "input-required-result-multiple-input-requests": [
-      {
-        "id": "sep-2322-multiple-inputs-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-multiple-inputs-incomplete"
     ],
     "input-required-result-multi-round": [
-      {
-        "id": "sep-2322-multi-round-r1",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "input-required-result-missing-input-response": [
-      {
-        "id": "sep-2322-missing-response-rerequests",
-        "statuses": [
-          "SUCCESS",
-          "WARNING",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-multi-round-r1"
     ],
     "input-required-result-non-tool-request": [
-      {
-        "id": "sep-2322-non-tool-incomplete",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-non-tool-incomplete"
     ],
     "input-required-result-result-type": [
-      {
-        "id": "sep-2322-result-type-included",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
-    ],
-    "input-required-result-unsupported-methods": [
-      {
-        "id": "sep-2322-not-on-unsupported-requests",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-result-type-included"
     ],
     "input-required-result-tampered-state": [
-      {
-        "id": "sep-2322-reject-tampered-state",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-reject-tampered-state"
     ],
     "input-required-result-capability-check": [
-      {
-        "id": "sep-2322-respect-client-capabilities",
-        "statuses": [
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+      "sep-2322-respect-client-capabilities"
     ],
-    "input-required-result-ignore-extra-params": [
-      {
-        "id": "sep-2322-ignore-unexpected-params",
-        "statuses": [
-          "SUCCESS",
-          "WARNING",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+    "tasks-lifecycle": [
+      "tasks-sync-tool-call",
+      "sep-2663-result-type-task-on-create",
+      "sep-2663-tasks-get-status-working",
+      "sep-2663-tasks-get-status-completed",
+      "sep-2663-tool-error-uses-completed-status",
+      "sep-2663-tasks-get-status-failed",
+      "sep-2663-cancel-ack-empty-result",
+      "tasks-cancel-terminal-idempotent-ack"
     ],
-    "input-required-result-validate-input": [
-      {
-        "id": "sep-2322-validate-input-responses",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "sep-2322-error-on-protocol-error",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      },
-      {
-        "id": "wire-schema-valid",
-        "statuses": [
-          "SUCCESS",
-          "FAILURE"
-        ]
-      }
+    "tasks-capability-negotiation": [
+      "sep-2663-server-rejects-undeclared-client",
+      "tasks-per-request-meta-opt-in"
+    ],
+    "tasks-wire-fields": [
+      "tasks-wire-field-renames",
+      "tasks-no-early-ttl-expiry",
+      "tasks-no-related-task-meta-on-inlined-result"
+    ],
+    "tasks-request-state-removal": [
+      "tasks-request-state-removal-setup"
+    ],
+    "tasks-mrtr-input": [
+      "sep-2663-tasks-get-status-input-required",
+      "tasks-mrtr-tasks-update-resumes",
+      "tasks-mrtr-partial-fulfillment"
+    ],
+    "tasks-request-headers": [
+      "tasks-headers-tolerate-mcp-method-on-tools-call",
+      "sep-2663-routing-headers-accepted-on-tasks-get",
+      "sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get"
+    ],
+    "tasks-dispatch-and-envelope": [
+      "tasks-server-directed-creation-no-hint",
+      "sep-2663-legacy-task-param-ignored",
+      "tasks-immediate-result-shortcut",
+      "tasks-result-type-complete-on-non-task-responses",
+      "sep-2663-durable-create-strong-consistency"
+    ],
+    "tasks-required-task-error": [
+      "sep-2663-server-returns-missing-capability-when-required"
+    ],
+    "tasks-mrtr-composition": [
+      "sep-2663-mrtr-synchronous-before-task-creation"
+    ],
+    "json-schema-2020-12": [
+      "json-schema-2020-12-tool-found"
+    ],
+    "http-custom-header-server-validation": [
+      "sep-2243-server-no-xmcp-tool",
+      "sep-2243-server-decode-base64",
+      "sep-2243-server-validate-param-match",
+      "sep-2243-server-reject-invalid-param-chars",
+      "sep-2243-server-reject-param-mismatch"
     ]
   },
-  "revision": "2026-07-28",
-  "refereeVersion": "0.2.0-alpha.11",
-  "requirementsSha256": "ae2f4f6210fd729e2e318edd5bbfa31a43cee0bc608e48052fa26dbf1d939b57",
-  "description": "Application profile, not full official conformance. Raw required diagnostic failures remain failed. Every applicable official check and mapped real product test must pass; unknown or changed failures block.",
+  "setupSuccessors": {
+    "tasks-request-state-removal-setup": [
+      "tasks-create-result-no-request-state",
+      "tasks-get-detailed-no-request-state"
+    ],
+    "sep-2243-server-no-xmcp-tool": [
+      "sep-2243-server-decode-base64",
+      "sep-2243-server-reject-invalid-param-chars",
+      "sep-2243-server-reject-param-mismatch",
+      "sep-2243-server-validate-param-match"
+    ]
+  },
+  "requiredChecks": {
+    "server-stateless": [
+      {"id":"sep-2575-request-meta-invalid-missing-meta","name":"RequestMetaInvalid","fieldIssue":"missing-meta"},
+      {"id":"sep-2575-http-server-meta-invalid-400","name":"HttpServerMetaInvalid400","fieldIssue":"missing-meta"},
+      {"id":"sep-2575-request-meta-invalid-missing-protocol-version","name":"RequestMetaInvalid","fieldIssue":"missing-protocol-version"},
+      {"id":"sep-2575-http-server-meta-invalid-400","name":"HttpServerMetaInvalid400","fieldIssue":"missing-protocol-version"},
+      {"id":"sep-2575-request-meta-invalid-missing-client-capabilities","name":"RequestMetaInvalid","fieldIssue":"missing-client-capabilities"},
+      {"id":"sep-2575-http-server-meta-invalid-400","name":"HttpServerMetaInvalid400","fieldIssue":"missing-client-capabilities"},
+      {"id":"sep-2575-request-meta-client-info-optional","name":"RequestMetaClientInfoOptional"},
+      {"id":"sep-2575-server-implements-discover","name":"ServerImplementsDiscover"},
+      {"id":"sep-2575-server-identifies-in-result-meta","name":"ServerIdentifiesInResultMeta"},
+      {"id":"sep-2575-server-declares-prompts-in-discover","name":"ServerDeclaresPromptsInDiscover"},
+      {"id":"sep-2575-discover-capabilities-match-handlers","name":"DiscoverCapabilitiesMatchHandlers"},
+      {"id":"sep-2575-server-unsupported-version-error","name":"ServerUnsupportedVersionError"},
+      {"id":"sep-2575-http-server-unsupported-version-400","name":"HttpServerUnsupportedVersion400"},
+      {"id":"sep-2575-http-server-header-mismatch-400","name":"HttpServerHeaderMismatch400"},
+      {"id":"sep-2575-server-rejects-undeclared-capability","name":"ServerRejectsUndeclaredCapability"},
+      {"id":"sep-2575-missing-capability-http-400","name":"MissingCapabilityHttp400"},
+      {"id":"sep-2575-http-server-method-not-found-404-initialize","name":"HttpServerMethodNotFound404initialize"},
+      {"id":"sep-2575-http-server-method-not-found-404-ping","name":"HttpServerMethodNotFound404ping"},
+      {"id":"sep-2575-http-server-method-not-found-404-logging-setlevel","name":"HttpServerMethodNotFound404loggingsetLevel"},
+      {"id":"sep-2575-http-server-method-not-found-404-resources-subscribe","name":"HttpServerMethodNotFound404resourcessubscribe"},
+      {"id":"sep-2575-http-server-method-not-found-404-resources-unsubscribe","name":"HttpServerMethodNotFound404resourcesunsubscribe"},
+      {"id":"sep-2575-http-server-method-not-found-404","name":"HttpServerMethodNotFound404"},
+      {"id":"sep-2575-http-server-no-independent-requests-on-stream","name":"HttpServerNoIndependentRequestsOnStream"},
+      {"id":"sep-2575-server-no-log-without-loglevel","name":"ServerNoLogWithoutLogLevel"},
+      {"id":"sep-2575-server-sends-subscription-ack","name":"ServerSendsSubscriptionAck"},
+      {"id":"sep-2575-server-tags-subscription-id","name":"ServerTagsSubscriptionId"},
+      {"id":"sep-2575-server-honors-notification-filter","name":"ServerHonorsNotificationFilter"},
+      {"id":"sep-2575-server-sends-prompts-list-changed-on-subscription","name":"ServerSendsPromptsListChangedOnSubscription"},
+      {"id":"sep-2575-server-sends-tools-list-changed-on-subscription","name":"ServerSendsToolsListChangedOnSubscription"},
+      {"id":"sep-2575-http-server-error-jsonrpc-id","name":"HttpServerErrorJsonrpcId"}
+    ],
+    "completion-complete": [
+      {"id":"completion-complete","name":"CompletionComplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-list": [
+      {"id":"tools-list","name":"ToolsList"},
+      {"id":"tools-name-format","name":"ToolsNameFormat"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-simple-text": [
+      {"id":"tools-call-simple-text","name":"ToolsCallSimpleText"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-image": [
+      {"id":"tools-call-image","name":"ToolsCallImage"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-audio": [
+      {"id":"tools-call-audio","name":"ToolsCallAudio"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-embedded-resource": [
+      {"id":"tools-call-embedded-resource","name":"ToolsCallEmbeddedResource"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-mixed-content": [
+      {"id":"tools-call-mixed-content","name":"ToolsCallMixedContent"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-error": [
+      {"id":"tools-call-error","name":"ToolsCallError"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "tools-call-with-progress": [
+      {"id":"tools-call-with-progress","name":"ToolsCallWithProgress"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "server-sse-multiple-streams": [
+      {"id":"server-accepts-multiple-post-streams","name":"ServerAcceptsMultiplePostStreams"},
+      {"id":"server-sse-streams-functional","name":"ServerSSEStreamsFunctional","detailsEquals":{"numSseStreams":0}}
+    ],
+    "resources-list": [
+      {"id":"resources-list","name":"ResourcesList"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "resources-read-text": [
+      {"id":"resources-read-text","name":"ResourcesReadText"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "resources-read-binary": [
+      {"id":"resources-read-binary","name":"ResourcesReadBinary"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "resources-templates-read": [
+      {"id":"resources-templates-read","name":"ResourcesTemplateRead"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "sep-2164-resource-not-found": [
+      {"id":"sep-2164-no-empty-contents","name":"ResourcesNotFoundNoEmptyContents"},
+      {"id":"sep-2164-error-code","name":"ResourcesNotFoundErrorCode"},
+      {"id":"sep-2164-data-uri","name":"ResourcesNotFoundDataUri"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "prompts-list": [
+      {"id":"prompts-list","name":"PromptsList"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "prompts-get-simple": [
+      {"id":"prompts-get-simple","name":"PromptsGetSimple"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "prompts-get-with-args": [
+      {"id":"prompts-get-with-args","name":"PromptsGetWithArgs"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "prompts-get-embedded-resource": [
+      {"id":"prompts-get-embedded-resource","name":"PromptsGetEmbeddedResource"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "prompts-get-with-image": [
+      {"id":"prompts-get-with-image","name":"PromptsGetWithImage"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "dns-rebinding-protection": [
+      {"id":"localhost-host-rebinding-rejected","name":"DNSRebindingRejected"},
+      {"id":"localhost-host-valid-accepted","name":"LocalhostHostAccepted"}
+    ],
+    "caching": [
+      {"id":"sep-2549-tools-list-caching-hints","name":"ToolsListCachingHints"},
+      {"id":"sep-2549-prompts-list-caching-hints","name":"PromptsListCachingHints"},
+      {"id":"sep-2549-resources-list-caching-hints","name":"ResourcesListCachingHints"},
+      {"id":"sep-2549-resources-templates-list-caching-hints","name":"ResourcesTemplatesListCachingHints"},
+      {"id":"sep-2549-resources-read-caching-hints","name":"ResourcesReadCachingHints"},
+      {"id":"sep-2549-ttl-non-negative","name":"TtlNonNegative"},
+      {"id":"sep-2549-cache-scope-valid","name":"CacheScopeValid"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-basic-elicitation": [
+      {"id":"sep-2322-elicitation-incomplete","name":"InputRequiredResultElicitationIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-elicitation-complete","name":"InputRequiredResultElicitationComplete"}
+    ],
+    "input-required-result-basic-sampling": [
+      {"id":"sep-2322-sampling-incomplete","name":"InputRequiredResultSamplingIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-sampling-complete","name":"InputRequiredResultSamplingComplete"}
+    ],
+    "input-required-result-basic-list-roots": [
+      {"id":"sep-2322-list-roots-incomplete","name":"InputRequiredResultListRootsIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-list-roots-complete","name":"InputRequiredResultListRootsComplete"}
+    ],
+    "input-required-result-request-state": [
+      {"id":"sep-2322-request-state-incomplete","name":"InputRequiredResultRequestStateIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-request-state-complete","name":"InputRequiredResultRequestStateComplete"}
+    ],
+    "input-required-result-multiple-input-requests": [
+      {"id":"sep-2322-multiple-inputs-incomplete","name":"InputRequiredResultMultipleInputsIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-multiple-inputs-complete","name":"InputRequiredResultMultipleInputsComplete"}
+    ],
+    "input-required-result-multi-round": [
+      {"id":"sep-2322-multi-round-r1","name":"InputRequiredResultMultiRoundR1"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-multi-round-r2","name":"InputRequiredResultMultiRoundR2"},
+      {"id":"sep-2322-multi-round-r3","name":"InputRequiredResultMultiRoundR3"}
+    ],
+    "input-required-result-missing-input-response": [
+      {"id":"sep-2322-missing-response-rerequests","name":"InputRequiredResultMissingResponseRerequests"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-non-tool-request": [
+      {"id":"sep-2322-non-tool-incomplete","name":"InputRequiredResultNonToolIncomplete"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"},
+      {"id":"sep-2322-non-tool-complete","name":"InputRequiredResultNonToolComplete"}
+    ],
+    "input-required-result-result-type": [
+      {"id":"sep-2322-result-type-included","name":"ResultTypeIncluded"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-unsupported-methods": [
+      {"id":"sep-2322-not-on-unsupported-requests","name":"NotOnUnsupportedRequests"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-tampered-state": [
+      {"id":"sep-2322-reject-tampered-state","name":"RejectTamperedState"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-capability-check": [
+      {"id":"sep-2322-respect-client-capabilities","name":"RespectClientCapabilities"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-ignore-extra-params": [
+      {"id":"sep-2322-ignore-unexpected-params","name":"IgnoreUnexpectedParams"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ],
+    "input-required-result-validate-input": [
+      {"id":"sep-2322-validate-input-responses","name":"ValidateInputResponses"},
+      {"id":"sep-2322-error-on-protocol-error","name":"ErrorOnProtocolError"},
+      {"id":"wire-schema-valid","name":"WireSchemaValid"}
+    ]
+  },
+  "experimentalChecks": {
+    "tasks-lifecycle": [
+      ["tasks-sync-tool-call","TasksSyncToolCall"],
+      ["sep-2663-result-type-task-on-create","TasksServerTaskCreation"],
+      ["sep-2663-tasks-get-status-working","TasksGetDuringWorking"],
+      ["sep-2663-tasks-get-status-completed","TasksGetTerminalInlinedResult"],
+      ["sep-2663-tool-error-uses-completed-status","TasksToolErrorCompletedIsError"],
+      ["sep-2663-tasks-get-status-failed","TasksProtocolErrorFailedShape"],
+      ["sep-2663-cancel-ack-empty-result","TasksCancelEmptyAck"],
+      ["tasks-cancel-terminal-idempotent-ack","TasksCancelTerminalIdempotentAck"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-capability-negotiation": [
+      ["tasks-extension-advertised","TasksExtensionAdvertised"],
+      ["sep-2663-tasks-methods-non-declaring","TasksMethodsGatedWithoutExtension"],
+      ["sep-2663-server-rejects-undeclared-client","TasksToolsCallWithoutExtensionSync"],
+      ["tasks-per-request-meta-opt-in","TasksPerRequestMetaOptIn"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-wire-fields": [
+      ["tasks-wire-field-renames","TasksWireFieldRenames"],
+      ["tasks-no-early-ttl-expiry","TasksNoEarlyTtlExpiry"],
+      ["tasks-no-related-task-meta-on-inlined-result","TasksNoRelatedTaskMetaOnInlinedResult"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-request-state-removal": [
+      ["tasks-create-result-no-request-state","TasksCreateResultNoRequestState"],
+      ["tasks-get-detailed-no-request-state","TasksGetDetailedNoRequestState"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-mrtr-input": [
+      ["sep-2663-tasks-get-status-input-required","TasksMRTRInputRequestsOnTasksGet"],
+      ["tasks-mrtr-tasks-update-resumes","TasksMRTRTasksUpdateResumes"],
+      ["tasks-mrtr-partial-fulfillment","TasksMRTRPartialFulfillment"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-request-headers": [
+      ["tasks-headers-tolerate-mcp-method-on-tools-call","TasksHeadersTolerateMcpMethodOnToolsCall"],
+      ["sep-2663-routing-headers-accepted-on-tasks-get","Sep2663RoutingHeadersAcceptedOnTasksGet"],
+      ["tasks-headers-reject-mismatched-method","TasksHeadersRejectMismatchedMethod"],
+      ["sep-2663-server-rejects-mismatched-mcp-name-on-tasks-get","Sep2663ServerRejectsMismatchedMcpNameOnTasksGet"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-dispatch-and-envelope": [
+      ["sep-2663-tasks-result-removed-method-not-found","TasksRemovedTasksResult"],
+      ["tasks-removed-tasks-list","TasksRemovedTasksList"],
+      ["tasks-server-directed-creation-no-hint","TasksServerDirectedCreationNoHint"],
+      ["sep-2663-legacy-task-param-ignored","TasksLegacyTaskParamIgnored"],
+      ["tasks-immediate-result-shortcut","TasksImmediateResultShortcut"],
+      ["tasks-result-type-complete-on-non-task-responses","TasksResultTypeCompleteOnNonTaskResponses"],
+      ["sep-2663-durable-create-strong-consistency","TasksStrongConsistencyImmediateGet"],
+      ["sep-2663-tasks-get-invalid-task-id-32602","TasksGetUnknownTaskIdRejected"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-status-notifications": [
+      ["tasks-status-notifications","TasksStatusNotificationsScenario"]
+    ],
+    "tasks-required-task-error": [
+      ["sep-2663-server-returns-missing-capability-when-required","Sep2663ServerReturnsMissingCapabilityWhenRequired"],
+      ["sep-2663-server-returns-missing-capability-data-shape","Sep2663ServerReturnsMissingCapabilityDataShape"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "tasks-mrtr-composition": [
+      ["sep-2663-mrtr-synchronous-before-task-creation","Sep2663MrtrSynchronousBeforeTaskCreation"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "json-schema-2020-12": [
+      ["json-schema-2020-12-tool-found","JsonSchema2020_12ToolFound"],
+      ["json-schema-2020-12-$schema","JsonSchema2020_12$Schema"],
+      ["json-schema-2020-12-$defs","JsonSchema2020_12$Defs"],
+      ["json-schema-2020-12-additionalProperties","JsonSchema2020_12AdditionalProperties"],
+      ["sep-2106-composition-keywords-preserved","JsonSchema2020_12CompositionKeywords"],
+      ["sep-2106-conditional-keywords-preserved","JsonSchema2020_12ConditionalKeywords"],
+      ["sep-2106-anchor-keyword-preserved","JsonSchema2020_12AnchorKeyword"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "http-header-validation": [
+      ["sep-2243-server-reject-invalid-headers","ServerRejectsMismatchedMethodHeader"],
+      ["sep-2243-server-reject-error-code","ServerRejectsMismatchedMethodHeaderErrorCode"],
+      ["sep-2243-server-reject-invalid-headers","ServerRejectsMissingMethodHeader"],
+      ["sep-2243-server-reject-error-code","ServerRejectsMissingMethodHeaderErrorCode"],
+      ["sep-2243-server-reject-invalid-headers","ServerRejectsMismatchedNameHeader"],
+      ["sep-2243-server-reject-error-code","ServerRejectsMismatchedNameHeaderErrorCode"],
+      ["sep-2243-server-accepts-whitespace-header-value","ServerAcceptsWhitespaceHeaderValue"],
+      ["sep-2243-server-reject-invalid-headers","ServerRejectsMissingNameHeader"],
+      ["sep-2243-server-reject-error-code","ServerRejectsMissingNameHeaderErrorCode"],
+      ["sep-2243-header-name-case-insensitive","ServerAcceptsLowercaseHeaderName"],
+      ["sep-2243-header-name-case-insensitive","ServerAcceptsUppercaseHeaderName"],
+      ["sep-2243-server-reject-invalid-headers","ServerRejectsCaseMismatchValue"],
+      ["sep-2243-server-reject-error-code","ServerRejectsCaseMismatchValueErrorCode"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ],
+    "http-custom-header-server-validation": [
+      ["sep-2243-server-decode-base64","ServerAcceptsValidBase64"],
+      ["sep-2243-server-reject-invalid-param-chars","ServerRejectsInvalidBase64Padding"],
+      ["sep-2243-server-reject-param-mismatch","ServerRejectsInvalidBase64PaddingErrorCode"],
+      ["sep-2243-server-reject-invalid-param-chars","ServerRejectsInvalidBase64Chars"],
+      ["sep-2243-server-reject-param-mismatch","ServerRejectsInvalidBase64CharsErrorCode"],
+      ["sep-2243-server-validate-param-match","ServerLiteralMissingBase64Prefix"],
+      ["sep-2243-server-validate-param-match","ServerLiteralMissingBase64Suffix"],
+      ["sep-2243-server-validate-param-match","ServerRejectsMissingCustomHeader"],
+      ["sep-2243-server-reject-param-mismatch","ServerRejectsMissingCustomHeaderErrorCode"],
+      ["wire-schema-valid","WireSchemaValid"]
+    ]
+  },
   "evidence": {
     "productionSchemas": {
       "file": "tests/unit/conformance-fixtures.test.ts",
@@ -1069,7 +627,7 @@
     },
     "capabilities": {
       "file": "tests/unit/mcp-product-profile.test.ts",
-      "title": "advertises only implemented capabilities and rejects unadvertised completion requests"
+      "title": "advertises completions for the public transit prompts"
     },
     "callbacks": {
       "file": "tests/unit/mcp-product-profile.test.ts",
@@ -1110,316 +668,14 @@
     "workerMrtr": {
       "file": "tests/workers/mcp-worker.test.ts",
       "title": "completes modern ambiguous-station MRTR through the assembled Worker"
+    },
+    "completions": {
+      "file": "tests/workers/mcp-tasks.test.ts",
+      "title": "completes public transit prompt arguments without diagnostic fixtures"
+    },
+    "parity": {
+      "file": "tests/unit/conformance-fixtures.test.ts",
+      "title": "preserves every public catalog entry when adding the private fixtures"
     }
-  },
-  "diagnosticChecks": [
-    {
-      "scenario": "server-stateless",
-      "id": "sep-2575-server-rejects-undeclared-capability",
-      "error": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list and the probe call did not exercise it (required for the undeclared-capability rejection)",
-      "evidence": [
-        "callbacks",
-        "mrtr",
-        "worker"
-      ],
-      "reason": "Referee requires diagnostic test_missing_capability, test_streaming_elicitation or test_logging_tool. Product paths use a single elicitation round or deterministic fallback and emit no independent requests or MCP logs."
-    },
-    {
-      "scenario": "server-stateless",
-      "id": "sep-2575-missing-capability-http-400",
-      "error": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list, so the -32021 HTTP status could not be validated",
-      "evidence": [
-        "callbacks",
-        "mrtr",
-        "worker"
-      ],
-      "reason": "Referee requires diagnostic test_missing_capability, test_streaming_elicitation or test_logging_tool. Product paths use a single elicitation round or deterministic fallback and emit no independent requests or MCP logs."
-    },
-    {
-      "scenario": "server-stateless",
-      "id": "sep-2575-http-server-no-independent-requests-on-stream",
-      "error": "Not testable: server does not list the diagnostic tool 'test_streaming_elicitation' in tools/list, so the response stream could not be exercised",
-      "evidence": [
-        "callbacks",
-        "mrtr",
-        "worker"
-      ],
-      "reason": "Referee requires diagnostic test_missing_capability, test_streaming_elicitation or test_logging_tool. Product paths use a single elicitation round or deterministic fallback and emit no independent requests or MCP logs."
-    },
-    {
-      "scenario": "server-stateless",
-      "id": "sep-2575-server-no-log-without-loglevel",
-      "error": "Not testable: server does not list the diagnostic tool 'test_logging_tool' in tools/list, so the no-log-without-logLevel requirement could not be exercised",
-      "evidence": [
-        "callbacks",
-        "mrtr",
-        "worker"
-      ],
-      "reason": "Referee requires diagnostic test_missing_capability, test_streaming_elicitation or test_logging_tool. Product paths use a single elicitation round or deterministic fallback and emit no independent requests or MCP logs."
-    },
-    {
-      "scenario": "completion-complete",
-      "id": "completion-complete",
-      "error": "Failed: Method not found",
-      "evidence": [
-        "capabilities"
-      ],
-      "reason": "Completion is not advertised; the real server must reject completion/complete with method-not-found."
-    },
-    {
-      "scenario": "tools-call-simple-text",
-      "id": "tools-call-simple-text",
-      "error": "Failed: Tool test_simple_text not found",
-      "evidence": [
-        "toolSchema",
-        "callbacks",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-image",
-      "id": "tools-call-image",
-      "error": "Failed: Tool test_image_content not found",
-      "evidence": [
-        "toolSchema",
-        "callbacks",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-audio",
-      "id": "tools-call-audio",
-      "error": "Failed: Tool test_audio_content not found",
-      "evidence": [
-        "toolSchema",
-        "callbacks",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-embedded-resource",
-      "id": "tools-call-embedded-resource",
-      "error": "Failed: Tool test_embedded_resource not found",
-      "evidence": [
-        "toolSchema",
-        "callbacks",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-mixed-content",
-      "id": "tools-call-mixed-content",
-      "error": "Failed: Tool test_multiple_content_types not found",
-      "evidence": [
-        "toolSchema",
-        "callbacks",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-error",
-      "id": "tools-call-error",
-      "error": "Failed: Tool test_error_handling not found",
-      "evidence": [
-        "toolErrors",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "tools-call-with-progress",
-      "id": "tools-call-with-progress",
-      "error": "Failed: Tool test_tool_with_progress not found",
-      "evidence": [
-        "progress",
-        "worker"
-      ],
-      "reason": "Referee invokes a test_* tool absent from the fixed 18-tool catalog. Product text/structured results, operational errors and progress are tested on registered transit tools. Image/audio/mixed fixture content is not emitted by this product."
-    },
-    {
-      "scenario": "resources-read-text",
-      "id": "resources-read-text",
-      "error": "Failed: Resource not found: test://static-text",
-      "evidence": [
-        "resources",
-        "worker"
-      ],
-      "reason": "Referee requests a test:// resource absent from the product; actual transit JSON resources and errors are tested. Product resources do not emit binary content."
-    },
-    {
-      "scenario": "resources-read-binary",
-      "id": "resources-read-binary",
-      "error": "Failed: Resource not found: test://static-binary",
-      "evidence": [
-        "resources",
-        "worker"
-      ],
-      "reason": "Referee requests a test:// resource absent from the product; actual transit JSON resources and errors are tested. Product resources do not emit binary content."
-    },
-    {
-      "scenario": "resources-templates-read",
-      "id": "resources-templates-read",
-      "error": "Failed: Resource not found: test://template/123/data",
-      "evidence": [
-        "resources",
-        "worker"
-      ],
-      "reason": "Referee requests a test:// resource absent from the product; actual transit JSON resources and errors are tested. Product resources do not emit binary content."
-    },
-    {
-      "scenario": "prompts-get-simple",
-      "id": "prompts-get-simple",
-      "error": "Failed: Prompt test_simple_prompt not found",
-      "evidence": [
-        "prompts",
-        "worker"
-      ],
-      "reason": "Referee requests a test_* prompt absent from the product; all three actual prompts and arguments are exercised. Product prompts contain text only."
-    },
-    {
-      "scenario": "prompts-get-with-args",
-      "id": "prompts-get-with-args",
-      "error": "Failed: Prompt test_prompt_with_arguments not found",
-      "evidence": [
-        "prompts",
-        "worker"
-      ],
-      "reason": "Referee requests a test_* prompt absent from the product; all three actual prompts and arguments are exercised. Product prompts contain text only."
-    },
-    {
-      "scenario": "prompts-get-embedded-resource",
-      "id": "prompts-get-embedded-resource",
-      "error": "Failed: Prompt test_prompt_with_embedded_resource not found",
-      "evidence": [
-        "prompts",
-        "worker"
-      ],
-      "reason": "Referee requests a test_* prompt absent from the product; all three actual prompts and arguments are exercised. Product prompts contain text only."
-    },
-    {
-      "scenario": "prompts-get-with-image",
-      "id": "prompts-get-with-image",
-      "error": "Failed: Prompt test_prompt_with_image not found",
-      "evidence": [
-        "prompts",
-        "worker"
-      ],
-      "reason": "Referee requests a test_* prompt absent from the product; all three actual prompts and arguments are exercised. Product prompts contain text only."
-    },
-    {
-      "scenario": "input-required-result-basic-elicitation",
-      "id": "sep-2322-elicitation-incomplete",
-      "error": "JSON-RPC error: Tool test_input_required_result_elicitation not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-basic-sampling",
-      "id": "sep-2322-sampling-incomplete",
-      "error": "JSON-RPC error: Tool test_input_required_result_sampling not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-basic-list-roots",
-      "id": "sep-2322-list-roots-incomplete",
-      "error": "JSON-RPC error: Tool test_input_required_result_list_roots not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-request-state",
-      "id": "sep-2322-request-state-incomplete",
-      "error": "JSON-RPC error: Tool test_input_required_result_request_state not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-multiple-input-requests",
-      "id": "sep-2322-multiple-inputs-incomplete",
-      "error": "JSON-RPC error: Tool test_input_required_result_multiple_inputs not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-multi-round",
-      "id": "sep-2322-multi-round-r1",
-      "error": "Expected InputRequiredResult with inputRequests and requestState",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-non-tool-request",
-      "id": "sep-2322-non-tool-incomplete",
-      "error": "JSON-RPC error: Prompt test_input_required_result_prompt not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-result-type",
-      "id": "sep-2322-result-type-included",
-      "error": "JSON-RPC error: Tool test_input_required_result_elicitation not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-tampered-state",
-      "id": "sep-2322-reject-tampered-state",
-      "error": "Prerequisite failed: could not get initial InputRequiredResult with requestState",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    },
-    {
-      "scenario": "input-required-result-capability-check",
-      "id": "sep-2322-respect-client-capabilities",
-      "error": "JSON-RPC error: Tool test_input_required_result_capabilities not found",
-      "evidence": [
-        "mrtr",
-        "tampered",
-        "workerMrtr"
-      ],
-      "reason": "Referee requires diagnostic MRTR tools/prompts absent from the product. Actual station and journey elicitation, capability fallback, signed state and result types are tested; sampling, roots, multi-round and prompt elicitation are not product paths."
-    }
-  ]
+  }
 }

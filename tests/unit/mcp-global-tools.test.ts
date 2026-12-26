@@ -56,6 +56,37 @@ async function addOtherFeed(f: Awaited<ReturnType<typeof fixture>>, input = plan
 afterEach(() => vi.useRealTimers());
 
 describe('global transit MCP boundary', () => {
+  it('keeps a terminal as a destination without offering it as a departure even when pickup is enabled', async () => {
+    const f = await fixture();
+    const args = { at: at('08:59:00'), stopRef: ref('stop', 'C') };
+    const board = (await call(f.env, 'get_departures', args)).result.structuredContent;
+    expect(board.departures).toEqual([]);
+    const direct = (await call(f.env, 'get_departures', { ...args, stopRef: ref('stop', 'A'), toStopRef: args.stopRef })).result.structuredContent;
+    expect(direct.departures[0].arrival).toMatchObject({ stopRef: args.stopRef, scheduledTime: at('09:20:00') });
+  });
+
+  it('identifies an unconfirmed holiday and attributes only the affected dates on a supplemented board', async () => {
+    const input = plannerInput();
+    input.files['agency.txt'] = input.files['agency.txt'].replace('A,Muni', 'TF,Treasure Island Ferry');
+    input.files['routes.txt'] = input.files['routes.txt'].replaceAll(',A,', ',TF,');
+    input.files['calendar.txt'] = input.files['calendar.txt']!.replace('20260101,20261231', '20270102,20270108');
+    input.window = { startDate: '20270101', endDate: '20270108' };
+    input.files['agency.txt'] += 'A,Other,https://example.org,America/Los_Angeles\n';
+    const f = await fixture(false, input);
+    const calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: ['TF'] };
+    await new StaticArtifactStore(f.db.bucket).publish({ ...f.compiled.manifest, calendarSupplement });
+    const board = async (day: string) => (await call(f.env, 'get_departures', {
+      stopRef: ref('stop', 'A'), at: `2027-01-${day}T08:59:00-08:00`,
+    })).result.structuredContent;
+    const holiday = await board('01');
+    expect(holiday).toMatchObject({ status: 'unavailable', reasons: expect.arrayContaining(['COVERAGE_UNAVAILABLE']), departures: [] });
+    expect(holiday.attribution.at(-1).text).toMatch(/unconfirmed/);
+    expect((await board('02')).attribution.at(-1).text).toMatch(/Treasure Island Ferry/);
+    expect((await board('08')).attribution).toHaveLength(holiday.attribution.length - 1);
+    const found = (await call(f.env, 'find_transit', { coverage: 'sfbay' })).result.structuredContent;
+    expect(found.coverages[0].scheduleReadiness.calendarSupplement).toEqual(calendarSupplement);
+  });
+
   it.each([[180, 'realtime', null], [181, 'scheduled_only', 'REALTIME_STALE'], [600, 'scheduled_only', 'REALTIME_STALE'], [601, 'scheduled_only', 'REALTIME_UNAVAILABLE']] as const)('honors the Trip Update boundary at %s seconds without inventing predictions', async (age, status, reason) => {
     const f = await fixture(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
     const stamp = Date.now() / 1000 - age;
@@ -598,14 +629,14 @@ describe('global transit MCP boundary', () => {
     input.files['stops.txt'] += 'X,Bay Point,37.1,-122\nNEAR,Bay Point Rd & 1st St,37.1005,-122\nFAR,Elm St & Bay Point Rd,37.3,-122\n';
     input.files['routes.txt'] += 'Q,A,Q,2\nBUS,A,9,3\n';
     input.files['trips.txt'] += 'Q,D,QT,Bay Point,0,\nBUS,D,BT,Elm St,0,\n';
-    input.files['stop_times.txt'] += 'QT,09:00:00,09:00:00,C,1,0,0\nQT,09:20:00,09:20:00,X,2,0,0\nBT,09:00:00,09:00:00,NEAR,1,0,0\nBT,09:30:00,09:30:00,FAR,2,0,0\n';
+    input.files['stop_times.txt'] += 'QT,09:00:00,09:00:00,C,1,0,0\nQT,09:20:00,09:20:00,X,2,0,0\nQT,09:31:00,09:31:00,B,3,0,0\nBT,09:00:00,09:00:00,NEAR,1,0,0\nBT,09:30:00,09:30:00,FAR,2,0,0\nBT,09:45:00,09:45:00,C,3,0,0\n';
     const { env } = await fixture(false, input);
     const board = (await call(env, 'get_departures', { stop: 'Bay', coverage: 'sfbay', at: at('08:59:00') })).result.structuredContent;
     expect(board.code).toBeUndefined();
     expect(new Set(board.departures.map((row: any) => row.stopName))).toEqual(new Set(['Bay Point', 'Bay Point Rd & 1st St']));
     const corner = (await call(env, 'get_departures', { stop: 'Elm St & Bay Point Rd', coverage: 'sfbay', at: at('09:00:00') })).result.structuredContent;
     expect(corner.code).toBeUndefined();
-    expect(corner.departures.every((row: any) => row.stopName === 'Elm St & Bay Point Rd')).toBe(true);
+    expect(corner.departures.map((row: any) => row.stopName)).toEqual(['Elm St & Bay Point Rd']);
   });
   it('finds a name a rider gives with its operator ("Ashby BART station") among that operator\'s stops', async () => {
     const input = plannerInput();

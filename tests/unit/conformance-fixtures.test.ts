@@ -6,6 +6,29 @@ import { createDiagnosticServer } from '../conformance/fixtures';
 import { modernMcpRequest, readMcpResponse } from '../helpers/mcp-request';
 import { createMockEnv } from '../setup';
 
+it('preserves every public catalog entry when adding the private fixtures', async () => {
+  const env = createMockEnv();
+  const taskStore = new InMemoryTaskStore();
+  const list = async (method: string, field: string, fixtures: boolean) => {
+    const response = await handleMcpRequest(await modernMcpRequest(method), env, undefined, undefined,
+      fixtures ? context => createDiagnosticServer({ ...context, taskStore }) : undefined);
+    const [message] = await readMcpResponse(response) as Array<{ result: Record<string, Array<{ name: string }>> }>;
+    return message!.result[field]!;
+  };
+  for (const [method, field] of [
+    ['tools/list', 'tools'], ['prompts/list', 'prompts'], ['resources/list', 'resources'],
+    ['resources/templates/list', 'resourceTemplates'],
+  ] as const) {
+    const native = await list(method, field, false);
+    const combined = await list(method, field, true);
+    const names = new Set(native.map(item => item.name));
+    expect(native.length).toBeGreaterThan(0);
+    expect(combined.filter(item => names.has(item.name))).toEqual(native);
+    expect(combined.length).toBeGreaterThan(native.length);
+    expect(native.some(item => item.name.startsWith('test_') || item.name.startsWith('test-'))).toBe(false);
+  }
+});
+
 it('binds diagnostic retries to the calling tool and keeps them out of the product server', async () => {
   const env = createMockEnv();
   const taskStore = new InMemoryTaskStore();

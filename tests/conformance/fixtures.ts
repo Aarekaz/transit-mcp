@@ -117,7 +117,7 @@ function sampleAnswer({ mcpReq }: ServerContext) {
 
 type Step = { phase: 'confirm' | 'multiple' | 'name' } | { phase: 'color'; name: string };
 
-export function createDiagnosticServer(context: MetroMcpContext & { taskStore: TaskStore }): McpServer {
+export function createDiagnosticServer(context: MetroMcpContext & { taskStore: TaskStore; taskLookup?: boolean }): McpServer {
   const tool = context.toolRequest?.name;
   const state = createRequestStateCodec<Step>({
     key: context.env.MCP_REQUEST_STATE_KEY, ttlSeconds: 300,
@@ -126,7 +126,10 @@ export function createDiagnosticServer(context: MetroMcpContext & { taskStore: T
   // Transit tools retain their production verifier. Only the fixture tools
   // have a separate state namespace bound to their method and tool name.
   const diagnosticTasks = new TasksExtension(context.taskStore, { defaultTtlMs: 120_000, defaultPollIntervalMs: 100 });
-  const server = createMetroMcpServer(context, tool?.startsWith('test_') ? state.verify : undefined, [diagnosticTasks]);
+  // Keep the public extension and plan_trip behavior intact. Only fixture
+  // handlers create jobs here. Only their follow-ups use this store for lookups.
+  const server = createMetroMcpServer(context, tool?.startsWith('test_') ? state.verify : undefined,
+    context.taskLookup ? [diagnosticTasks] : undefined);
   registerContent(server);
   registerTaskFixtures(server, diagnosticTasks);
   registerSchemaFixtures(server);

@@ -31,29 +31,7 @@ bash scripts/run-conformance.sh
 
 ### Local protocol verification updated 2026-12-26
 
-The runner executes the unmodified `@modelcontextprotocol/conformance@0.2.0-alpha.11` CLI twice. The [checked-in profile](../scripts/mcp-conformance-profile.json) pins the referee code and frozen `requirements/2026-07-28.yaml` by SHA-256. Each build serves the same Worker middleware and request-scoped SDK server. Both runs cover all 37 required server scenarios, 10 optional Tasks scenarios and three pending scenarios.
-
-| Local Worker | Required results on 2026-12-26 | CI gate |
-| --- | --- | --- |
-| [Diagnostic entrypoint](../tests/conformance/worker.ts) with [SDK fixtures](../tests/conformance/fixtures.ts) | CLI exit 0. 117 successes, zero failures, two warnings about subscription list changes and one informational check. | The official CLI must exit 0. All 120 records must match, including eight follow-up checks unlocked by the diagnostic tools. |
-| [Product entrypoint](../src/index.ts) with the public 18-tool catalog | CLI exit 1. 78 successes, 29 absent diagnostic checks, four warnings and one informational check. Product profile passed. | All 112 records must match the product inventory. Each diagnostic gap requires an exact identity, matching error and passing named product tests. |
-
-The diagnostic Worker runs only on loopback with the development environment. It registers real SDK tools, prompts, completion callbacks, resources, progress notifications and signed multi-round input flows. The production entrypoint never imports these fixtures. The official result covers that local diagnostic build. Production release checks must verify the public catalog and live transit data separately.
-
-The shell command and CI require **both gates**. Both inventories check record shape and identity. Three repeated metadata checks are distinguished by `details.fieldIssue`. Unexpected failures, missing follow-up rounds, changed fixture errors, duplicate or truncated results, skipped checks, failed or missing mapped tests, startup failures and interruptions block acceptance. The [experimental gates](conformance-experiments.md) check Tasks and pending scenarios separately. The diagnostic Worker passed 44 Tasks and 32 pending checks. The referee always skips the notification check, so a separate Worker test verifies the subscription stream. The raw product run records 27 Tasks and six pending failures for missing fixtures. All mapped product checks must pass.
-
-The private `transit-mcp-conformance-*` temporary directory contains `summary.json` and `conformance.log` for the diagnostic Worker, `product-summary.json` and `product-conformance.log` for the product Worker, raw check files in `results/` and `product-results/`, mapped test reports, `product-profile.json` and the combined decision in `run.json`. CI retains both summaries, both referee logs and the decision and test reports. Each Worker gets separate local storage with synthetic credentials, coverage off, and no remote routes, analytics or cron. The mapped Workerd tests use the isolated product config through `MCP_CONFORMANCE_WRANGLER_CONFIG`. The runner terminates each owned process group before reusing the loopback port.
-
-| Raw required failure category | Checks | Product evidence / applicability |
-| --- | ---: | --- |
-| Stateless diagnostic tools absent | 4 | Real capability fallback, no unsolicited requests/logging, and assembled Worker calls. |
-| Diagnostic `test_*` tools absent | 7 | Actual 18-tool schemas, text/structured parity, operational errors and progress; product emits no image/audio/mixed tool bodies. |
-| Diagnostic `test://` resources absent | 3 | Actual transit JSON resources, versioned entity reads, and errors; no binary product resource path. |
-| Diagnostic prompts absent | 4 | Every real prompt/argument variant; product prompts contain text only. |
-| Diagnostic MRTR fixtures absent | 10 | Actual station/journey elicitation, signed-state tamper rejection, capability fallback and one-round completion. Sampling, roots, multi-round and prompt elicitation are not product paths. |
-| Completion capability absent | 1 | Exact advertised capability set and method-not-found for unadvertised completion. |
-
-This is a product-specific protocol acceptance profile. It is **not full official conformance**, and it cannot establish unimplemented callback/content paths or live transit correctness. The exact per-check mapping remains reviewable in the JSON profile; all applicable official checks still have to pass.
+The [three local runs](conformance-experiments.md) distinguish fixture coverage, native product behavior and the unfiltered public-catalog audit. The pinned CLI and its manifest are unchanged. The production bundle contains only rider capabilities, including city completions on the service and commute prompts. The [profile](../scripts/mcp-conformance-profile.json) tracks the 62 fixture-dependent failures individually. CI retains each raw report, the coverage cross-check and the product regression control. The full public catalog alone still lacks the referee's named fixtures.
 
 ## Historical execution on 2026-10-18
 

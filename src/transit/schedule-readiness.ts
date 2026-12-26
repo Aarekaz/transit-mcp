@@ -56,7 +56,7 @@ export function scheduleReadiness(coverage: CoverageManifest, manifest: Artifact
     }
     return { feedId, status: 'unknown', through: null };
   });
-  return { localDate, feeds };
+  return { localDate, feeds, ...(manifest?.calendarSupplement ? { calendarSupplement: manifest.calendarSupplement } : {}) };
 }
 
 export async function readScheduleReadiness(env: Env, coverage: CoverageManifest, now: number) {

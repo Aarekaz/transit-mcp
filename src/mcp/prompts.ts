@@ -1,6 +1,11 @@
-import type { McpServer } from '@modelcontextprotocol/server';
+import { completable, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
+const briefingCitySchema = z.enum(['dc', 'nyc']).describe('Transit system');
+const planningCitySchema = z.enum(['dc', 'nyc', 'sfbay']);
+
+const briefingCity = completable(briefingCitySchema, prefix => briefingCitySchema.options.filter(city => city.startsWith(prefix.toLowerCase())));
+const planningCity = completable(planningCitySchema, prefix => planningCitySchema.options.filter(city => city.startsWith(prefix.toLowerCase())));
 /** Register the three canned transit prompts in wire-visible order. */
 export function registerPrompts(server: McpServer): void {
   server.registerPrompt(
@@ -9,7 +14,7 @@ export function registerPrompts(server: McpServer): void {
       title: 'Service briefing',
       description: 'Concise briefing on current transit service — full system or a single line.',
       argsSchema: z.object({
-        city: z.enum(['dc', 'nyc']).describe('Transit system'),
+        city: briefingCity,
         lineCode: z.string().optional().describe(
           'Optional specific line (e.g., "RD", "A"). Omit for whole-system.',
         ),
@@ -34,7 +39,7 @@ export function registerPrompts(server: McpServer): void {
       title: 'Commute planner',
       description: 'Plan a commute and report the tightest boarding, access limits and freshness.',
       argsSchema: z.object({
-        city: z.enum(['dc', 'nyc', 'sfbay']),
+        city: planningCity,
         fromStation: z.string().describe('Origin station name'),
         toStation: z.string().describe('Destination station name'),
       }),

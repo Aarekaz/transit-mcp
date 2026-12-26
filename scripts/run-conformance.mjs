@@ -9,11 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const revision = '2026-07-28', refereeVersion = '0.2.0-alpha.11';
 
-function inventoryErrors(profile, checks, includeName = false) {
+function inventoryErrors(requiredChecks, checks) {
   const errors = [];
-  const identity = (scenario, id, fieldIssue, name) => JSON.stringify([scenario, id, fieldIssue ?? null, includeName ? name : null]);
+  const identity = (scenario, id, fieldIssue, name) => JSON.stringify([scenario, id, fieldIssue ?? null, name]);
   const expected = new Map();
-  for (const [scenario, entries] of Object.entries(profile.requiredChecks ?? {})) {
+  for (const [scenario, entries] of Object.entries(requiredChecks)) {
     for (const entry of entries) {
       const key = identity(scenario, entry.id, entry.fieldIssue, entry.name);
       if (expected.has(key)) errors.push('Duplicate inventory identity');
@@ -34,7 +34,6 @@ function inventoryErrors(profile, checks, includeName = false) {
     const key = identity(check.scenario, check.id, check.details?.fieldIssue, check.name), entry = expected.get(key);
     if (!entry || seen.has(key)) errors.push(`Unknown or duplicate required check: ${check.scenario}/${check.id}`);
     else if (!entry.statuses.includes(check.status)
-      || (entry.expectedError !== undefined && check.errorMessage !== entry.expectedError)
       || (check.status === 'SKIPPED' && (!entry.skipReason || entry.skipReason !== check.errorMessage))
       || !Object.entries(entry.detailsEquals ?? {}).every(([key, value]) => check.details?.[key] === value)) errors.push(`Unexpected required branch: ${check.scenario}/${check.id}`);
     seen.add(key);
@@ -43,58 +42,99 @@ function inventoryErrors(profile, checks, includeName = false) {
   return errors;
 }
 
-// The diagnostic Worker must pass the same inventory plus the completion
-// rounds that only run once the SDK fixture prerequisites succeed.
-export function scoreDiagnosticConformance(profile, checks) {
-  const requiredChecks = {};
-  for (const [scenario, entries] of Object.entries(profile.requiredChecks)) {
-    requiredChecks[scenario] = entries.map(entry => ({
-      ...entry,
-      statuses: entry.statuses.includes('INFO') ? ['INFO']
-        : profile.diagnosticWarnings.includes(entry.id) ? ['SUCCESS', 'WARNING'] : ['SUCCESS'],
-    }));
-    for (const id of profile.diagnosticFollowups[scenario] ?? []) requiredChecks[scenario].push({ id, statuses: ['SUCCESS'] });
-  }
-  const requiredInventoryErrors = inventoryErrors({ requiredChecks }, checks);
-  return { passed: requiredInventoryErrors.length === 0, requiredInventoryErrors };
+function scenarioChecks(profile, scenario) {
+  return profile.requiredChecks[scenario]
+    ?? profile.experimentalChecks[scenario]?.map(([id, name]) => ({ id, name }));
 }
 
-// The upstream CLI does not score these scenarios. Our release does. Header
-// tests repeat IDs deliberately, so pin the name of each wire case as well.
-export function scoreExperimentalConformance(profile, checks, scope = 'diagnostic') {
-  const requiredChecks = {};
-  const product = scope === 'product';
-  for (const [scenario, entries] of Object.entries(profile.experimentalChecks)) {
-    // Without fixture tools the product follows different setup branches.
-    // Only those exact outcomes are permitted, never a generic failure.
-    const branch = product ? profile.productExperimentalBranches[scenario] ?? entries : entries;
-    requiredChecks[scenario] = branch.map(([id, name, expectedError]) => {
-      if (product && expectedError) return { id, name, statuses: ['FAILURE'], expectedError };
-      // alpha.11 emits this fixed record without sending any request. Never
-      // convert it into a pass, or permit another test to skip.
+// All runs use the same pinned identities. A product failure, including a
+// missing prerequisite, cannot be converted to a passing diagnostic result.
+function expectedInventory(profile, names) {
+  const inventory = {};
+  for (const scenario of names) {
+    const entries = scenarioChecks(profile, scenario);
+    if (!entries?.length || inventory[scenario]) throw new Error('Invalid scenario inventory');
+    inventory[scenario] = entries.map(entry => {
+      const { id } = entry;
+      // The pinned CLI records a skip without making a request. The native
+      // Worker suite tests subscriptions/listen independently.
       if (scenario === 'tasks-status-notifications' && id === scenario) {
-        return { id, name, statuses: ['SKIPPED'], skipReason: profile.taskNotificationSkip };
+        return { ...entry, statuses: ['SKIPPED'], skipReason: profile.taskNotificationSkip };
       }
-      return { id, name, statuses: ['SUCCESS'] };
+      return { ...entry, statuses: id === 'server-sse-streams-functional' ? ['INFO']
+        : profile.diagnosticWarnings.includes(id) ? ['SUCCESS', 'WARNING'] : ['SUCCESS'] };
     });
   }
-  const errors = inventoryErrors({ requiredChecks }, checks, true);
+  return inventory;
+}
+
+export function scoreInventory(profile, checks, names) {
+  const errors = inventoryErrors(expectedInventory(profile, names), checks);
   return { passed: errors.length === 0, inventoryErrors: errors };
 }
 
+// Keep a receipt for each former bare-catalog failure. Two setup-only IDs
+// disappear once the prerequisite exists. Require their full success paths.
+export function probeCoverage(profile, checks) {
+  const probes = [];
+  for (const [scenario, ids] of Object.entries(profile.originalProbes)) {
+    for (const id of ids) {
+      const targets = profile.setupSuccessors[id] ?? [id];
+      const outcomes = checks.filter(check => check.scenario === scenario && targets.includes(check.id));
+      const expected = scenarioChecks(profile, scenario).filter(entry => targets.includes(entry.id));
+      const passed = targets.length > 0 && targets.every(target => expected.some(entry => entry.id === target))
+        && inventoryErrors({ [scenario]: expected.map(entry => ({ ...entry, statuses: ['SUCCESS'] })) }, outcomes).length === 0;
+      probes.push({ scenario, id, passed, checks: outcomes.map(({ id, name, status }) => ({ id, name, status })) });
+    }
+  }
+  const unique = new Set(probes.map(({ scenario, id }) => JSON.stringify([scenario, id])));
+  const resolved = probes.filter(probe => probe.passed).length;
+  return { passed: unique.size === probes.length && resolved === probes.length && probes.length === profile.originalProbeCount,
+    total: probes.length, resolved, probes };
+}
+
 export function scoreProductConformance(profile, checks, evidence) {
-  const requiredInventoryErrors = inventoryErrors(profile, checks);
-  checks = Array.isArray(checks) ? checks.filter(check => check && typeof check === 'object') : [];
+  const inventory = scoreInventory(profile, checks, profile.nativeScenarios);
   const missingEvidence = Object.entries(profile.evidence).filter(([, expected]) =>
     !evidence.some(actual => actual.file === expected.file && actual.title === expected.title && actual.status === 'passed')).map(([name]) => name);
-  const failures = checks.filter(check => check.status === 'FAILURE');
-  const incompleteChecks = checks.filter(check => !['SUCCESS', 'FAILURE', 'WARNING', 'INFO'].includes(check.status))
-    .map(({ scenario, id, status }) => ({ scenario, id, status }));
-  const unclassifiedFailures = failures.filter(check => !profile.diagnosticChecks.some(known =>
-    known.scenario === check.scenario && known.id === check.id && known.error === check.errorMessage
-    && known.evidence.length > 0 && known.evidence.every(key => profile.evidence[key]))).map(({ scenario, id }) => ({ scenario, id }));
-  return { passed: missingEvidence.length === 0 && unclassifiedFailures.length === 0 && incompleteChecks.length === 0 && requiredInventoryErrors.length === 0,
-    diagnosticFailures: failures.length - unclassifiedFailures.length, unclassifiedFailures, missingEvidence, incompleteChecks, requiredInventoryErrors };
+  return { ...inventory, passed: inventory.passed && missingEvidence.length === 0, missingEvidence };
+}
+
+// Regression control only. Keep all positive checks in mixed scenarios such
+// as server-stateless, even though the CLI cannot select them individually.
+export function scoreBareControl(profile, checks, coverage, rawExitCode) {
+  const baseline = profile.bareControl;
+  const inventory = expectedInventory(profile, [...Object.keys(profile.requiredChecks), ...Object.keys(profile.experimentalChecks)]);
+  const failures = checks.filter(check => check?.status === 'FAILURE');
+  const successes = checks.filter(check => check?.status === 'SUCCESS').length;
+  for (const [scenario, entries] of Object.entries(inventory)) {
+    const probeIds = profile.originalProbes[scenario] ?? [];
+    const short = baseline.shortBranches[scenario];
+    if (short && failures.some(check => check.scenario === scenario && probeIds.includes(check.id))) {
+      // A failed prerequisite suppresses later checks. Once it succeeds, the
+      // normal full inventory above is mandatory, including every follow-up.
+      inventory[scenario] = short.map(([id, name]) => ({ id, name, statuses: [probeIds.includes(id) ? 'FAILURE' : 'SUCCESS'] }));
+      continue;
+    }
+    for (const entry of entries) {
+      if (!short && probeIds.includes(entry.id)) entry.statuses = ['SUCCESS', 'FAILURE'];
+      if (baseline.warnings.includes(entry.id)) entry.statuses = ['SUCCESS', 'WARNING'];
+    }
+  }
+  const errors = inventoryErrors(inventory, checks);
+  for (const { scenario, id, errorMessage } of failures) {
+    if (baseline.errors[id] !== errorMessage
+      || !coverage.probes.some(probe => probe.scenario === scenario && probe.id === id && probe.passed)) {
+      errors.push(`Unmatched bare-catalog failure: ${scenario}/${id}`);
+    }
+  }
+  if (successes < baseline.minimumSuccesses) errors.push('Lost native successes');
+  // The pinned referee exits 1 only for required failures. An execution
+  // error cannot be mistaken for the expected negative control.
+  const expectedExit = failures.some(check => Object.hasOwn(profile.requiredChecks, check.scenario)) ? 1 : 0;
+  if (rawExitCode !== expectedExit) errors.push('Bare referee exit and results disagree');
+  return { passed: errors.length === 0, inventoryErrors: errors, rawExitCode, successes,
+    failures: failures.map(({ scenario, id }) => ({ scenario, id })) };
 }
 
 function scenarios(requirements) {
@@ -116,8 +156,10 @@ async function readChecks(directory, names) {
   return checks;
 }
 
-export async function summarizeConformance(directory, requirements) {
-  const { required, optional } = scenarios(requirements);
+export async function summarizeConformance(directory, requirements, selection) {
+  const manifest = scenarios(requirements);
+  const required = manifest.required.filter(name => !selection || selection.includes(name));
+  const optional = manifest.optional.filter(({ name }) => !selection || selection.includes(name));
   const entries = await readdir(directory).catch(() => []);
   async function group(names, isRequired = false) {
     const report = { scenarios: names.length, passed: 0, failed: 0, warnings: 0, skipped: 0, missing: 0, failedScenarios: [] };
@@ -199,7 +241,7 @@ export async function stop(processHandle) {
 }
 
 /** Local-only protocol verification. No inherited provider or Cloudflare credentials. */
-export async function runConformance(root = resolve(fileURLToPath(new URL('..', import.meta.url)))) {
+export async function runConformance(root = resolve(fileURLToPath(new URL('..', import.meta.url))), { auditBare = false } = {}) {
   const referee = join(root, 'node_modules/@modelcontextprotocol/conformance');
   if (JSON.parse(await readFile(join(referee, 'package.json'), 'utf8')).version !== refereeVersion) {
     throw new Error('Install the pinned conformance dependency with bun install --frozen-lockfile');
@@ -207,13 +249,17 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
   const requirements = await readFile(join(referee, `requirements/${revision}.yaml`), 'utf8');
   const profile = JSON.parse(await readFile(join(root, 'scripts/mcp-conformance-profile.json'), 'utf8'));
   if (profile.revision !== revision || profile.refereeVersion !== refereeVersion
-    || profile.profile !== 'transit-mcp-2026-07-28-v2'
+    || profile.profile !== 'transit-mcp-2026-07-28-v3'
     || profile.requirementsSha256 !== createHash('sha256').update(requirements).digest('hex')
     || profile.refereeSha256 !== createHash('sha256').update(await readFile(join(referee, 'dist/index.js'))).digest('hex')) throw new Error('Frozen profile or referee mismatch');
   const { required, optional } = scenarios(requirements);
   const experimentalNames = optional.map(item => item.name);
   if (JSON.stringify(Object.keys(profile.requiredChecks).sort()) !== JSON.stringify(required.slice().sort())
     || JSON.stringify(Object.keys(profile.experimentalChecks).sort()) !== JSON.stringify(experimentalNames.slice().sort())) throw new Error('Frozen profile, inventory or referee mismatch');
+  const applicability = [...profile.nativeScenarios, ...Object.keys(profile.originalProbes), ...profile.fixtureOnlyScenarios];
+  if (!profile.nativeScenarios.length || JSON.stringify(applicability.sort()) !== JSON.stringify([...required, ...experimentalNames].sort())) {
+    throw new Error('Incomplete or overlapping scenario applicability');
+  }
   const directory = await mkdtemp(join(tmpdir(), 'transit-mcp-conformance-'));
   const port = await unusedPort(), origin = `http://127.0.0.1:${port}`;
   // A fresh configuration directory prevents Wrangler from discovering the
@@ -250,6 +296,7 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
   const workerLog = await open(join(directory, 'worker.log'), 'w', 0o600);
   const suiteLog = await open(join(directory, 'conformance.log'), 'w', 0o600);
   const productLog = await open(join(directory, 'product-conformance.log'), 'w', 0o600);
+  const bareLog = await open(join(directory, 'bare-conformance.log'), 'w', 0o600);
   const requirementsLog = await open(join(directory, 'requirements.txt'), 'w', 0o600);
   const localLog = await open(join(directory, 'product-tests.log'), 'w', 0o600);
   let interrupted = false;
@@ -264,7 +311,7 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
   const interrupt = () => { interrupted = true; for (const handle of owned) void stop(handle).catch(() => {}); };
   process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
   const cli = join(referee, 'dist/index.js');
-  async function runReferee(configFile, prefix, log) {
+  async function runReferee(configFile, prefix, log, selection) {
     if (interrupted) throw new Error('Interrupted');
     const worker = launch([join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', join(directory, configFile),
       '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0', '--persist-to', join(directory, `${prefix}state`)], directory, workerLog, environment);
@@ -280,25 +327,59 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
     }
     if (!ready || interrupted) throw new Error('Local Worker did not become ready');
     const results = join(directory, `${prefix}results`);
-    const suite = launch([cli, 'server', '--url', `${origin}/mcp`, '--requirements', revision, '--output-dir', results], directory, log, environment);
     const timer = setTimeout(interrupt, 10 * 60 * 1000);
-    let code;
-    try { code = await suite.done; } finally { clearTimeout(timer); await stop(worker); }
-    const summary = await summarizeConformance(results, requirements);
+    const exits = [];
+    let taskProbeExitCode;
+    try {
+      // The referee's --scenario and --requirements options are exclusive.
+      // Keep the same spec version for every native scenario.
+      for (const scenario of selection ?? [undefined]) {
+        if (interrupted) throw new Error('Interrupted');
+        const args = scenario ? ['--scenario', scenario, '--spec-version', revision] : ['--requirements', revision];
+        const suite = launch([cli, 'server', '--url', `${origin}/mcp`, ...args, '--output-dir', results], directory, log, environment);
+        exits.push({ scenario: scenario ?? 'full', code: await suite.done });
+      }
+      if (!auditBare && prefix !== 'bare-' && !interrupted) {
+        // Exercise a real planner, subscription, poll and terminal cancellation
+        // through both assembled Workers, beyond the referee's fixed catalog.
+        const probe = launch(['--experimental-strip-types', join(root, 'scripts/probe-tasks.ts'), origin], directory, log, environment);
+        taskProbeExitCode = await probe.done;
+      }
+    } finally { clearTimeout(timer); await stop(worker); }
+    const summary = { ...await summarizeConformance(results, requirements, selection),
+      selection: selection ?? 'full', exits, taskProbeExitCode };
     await writeFile(join(directory, `${prefix}summary.json`), JSON.stringify(summary, null, 2));
-    return { code, summary, checks: await readChecks(results, required), results };
+    const actual = (await readdir(results)).filter(entry => entry.startsWith('server-'));
+    if (!auditBare && actual.length !== (selection?.length ?? required.length + experimentalNames.length)) {
+      throw new Error('Unexpected scenario count');
+    }
+    return { code: exits.find(exit => exit.code !== 0)?.code ?? 0, summary, results };
   }
   try {
     const listing = launch([cli, 'list', '--requirements', revision], directory, requirementsLog, environment);
     if (await listing.done !== 0 || interrupted) throw new Error('Frozen requirement listing failed');
-    // Run the unmodified CLI against both builds. Stop each Worker before
-    // reusing the port and keep its local storage, logs and results separate.
-    const { code: officialExitCode, summary, checks, results } = await runReferee('wrangler-diagnostics.json', '', suiteLog);
-    const diagnostic = scoreDiagnosticConformance(profile, checks);
-    const experimental = scoreExperimentalConformance(profile, await readChecks(results, experimentalNames));
-    diagnostic.passed &&= summary.passed && officialExitCode === 0;
-    const { code: productExitCode, summary: productSummary, checks: productChecks, results: productResults } =
-      await runReferee('wrangler.json', 'product-', productLog);
+    if (auditBare) {
+      const { code, summary } = await runReferee('wrangler.json', 'product-', productLog);
+      const report = { revision, refereeVersion, scope: 'full bare-catalog audit', exitCode: code, productSummary: summary };
+      await writeFile(join(directory, 'run.json'), JSON.stringify(report, null, 2));
+      return { directory, ...report };
+    }
+    const full = await runReferee('wrangler-diagnostics.json', '', suiteLog);
+    const { code: officialExitCode, summary } = full;
+    const checks = await readChecks(full.results, required);
+    const experiments = await readChecks(full.results, experimentalNames);
+    const diagnostic = scoreInventory(profile, checks, required);
+    const experimental = scoreInventory(profile, experiments, experimentalNames);
+    const coverage = probeCoverage(profile, [...checks, ...experiments]);
+    await writeFile(join(directory, 'probe-coverage.json'), JSON.stringify(coverage, null, 2));
+    diagnostic.passed &&= summary.passed && officialExitCode === 0 && summary.taskProbeExitCode === 0;
+    const native = await runReferee('wrangler.json', 'product-', productLog, profile.nativeScenarios);
+    const { code: productExitCode, summary: productSummary } = native;
+    const productChecks = await readChecks(native.results, profile.nativeScenarios);
+    const bare = await runReferee('wrangler.json', 'bare-', bareLog);
+    const bareChecks = await readChecks(bare.results, [...required, ...experimentalNames]);
+    const control = scoreBareControl(profile, bareChecks, coverage, bare.code);
+    await writeFile(join(directory, 'bare-control.json'), JSON.stringify(control, null, 2));
     const files = [...new Set(Object.values(profile.evidence).map(item => item.file))];
     let localPassed = true;
     const evidence = [];
@@ -318,32 +399,35 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
       }
     }
     const product = scoreProductConformance(profile, productChecks, evidence);
-    product.experimental = scoreExperimentalConformance(profile, await readChecks(productResults, experimentalNames), 'product');
-    product.passed &&= product.experimental.passed && localPassed && !interrupted && productSummary.required.missing === 0 && [0, 1].includes(productExitCode);
-    const exitCode = diagnostic.passed && experimental.passed && product.passed ? 0 : 1;
+    product.passed &&= localPassed && !interrupted && productSummary.passed && productExitCode === 0 && productSummary.taskProbeExitCode === 0;
+    const exitCode = diagnostic.passed && experimental.passed && coverage.passed && product.passed && control.passed ? 0 : 1;
+    const report = { revision, refereeVersion, exitCode, officialExitCode, productExitCode,
+      fullSuite: { scope: 'product plus local fixtures', diagnostic, experimental, summary },
+      priorProbes: { passed: coverage.passed, total: coverage.total, resolved: coverage.resolved },
+      nativeCatalog: { scope: 'catalog-independent scenarios and product tests', product, summary: productSummary },
+      bareCatalog: { scope: 'complete native regression control', rawExitCode: bare.code, regressionCheckPassed: control.passed,
+        successes: control.successes, failures: control.failures.length, inventoryErrors: control.inventoryErrors },
+      evidence: 'Isolated local Workers with no authoritative transit data. Production acceptance is separate.' };
     await writeFile(join(directory, 'product-profile.json'), JSON.stringify({ profile: profile.profile, ...product }, null, 2));
-    await writeFile(join(directory, 'run.json'), JSON.stringify({ revision, refereeVersion, exitCode, officialExitCode, productExitCode, diagnostic, experimental,
-      evidence: 'Isolated local Workers with no authoritative transit data. Production acceptance is separate.',
-      scoring: 'The diagnostic Worker must pass the frozen requirements and the separate experimental inventory. The referee itself skips task status notifications. Product catalog gaps require exact classifications and mapped passing tests.' }, null, 2));
-    return { directory, exitCode, officialExitCode, productExitCode, summary, productSummary, diagnostic, experimental, product };
+    await writeFile(join(directory, 'run.json'), JSON.stringify(report, null, 2));
+    return { directory, ...report };
   } catch {
     throw new Error(`Local conformance failed; inspect private artifacts in ${directory}`);
   } finally {
     try { await Promise.all(owned.map(stop)); }
     finally {
       process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-      await Promise.all([workerLog.close(), suiteLog.close(), productLog.close(), requirementsLog.close(), localLog.close()]);
+      await Promise.all([workerLog.close(), suiteLog.close(), productLog.close(), bareLog.close(), requirementsLog.close(), localLog.close()]);
     }
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runConformance().then(({ directory, exitCode, officialExitCode, productExitCode, summary, productSummary, diagnostic, experimental, product }) => {
-    console.log(`Frozen MCP ${revision} combined exit ${exitCode}. Local evidence in ${directory}`);
-    console.log(JSON.stringify({
-      diagnosticWorker: { officialExitCode, summary, inventory: diagnostic, experimental },
-      productWorker: { officialExitCode: productExitCode, summary: productSummary, productProfile: product },
-    }, null, 2));
-    process.exitCode = exitCode;
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length && args[0] !== '--audit-bare')) throw new Error('Usage: run-conformance.sh [--audit-bare]');
+  runConformance(undefined, { auditBare: args.includes('--audit-bare') }).then(({ directory, ...result }) => {
+    console.log(`Frozen MCP ${revision} exit ${result.exitCode}. Local evidence in ${directory}`);
+    console.log(JSON.stringify(result, null, 2));
+    process.exitCode = result.exitCode;
   }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

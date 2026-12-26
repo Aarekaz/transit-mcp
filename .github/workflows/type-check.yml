@@ -36,6 +36,9 @@ jobs:
       - name: Type-check
         run: bun run type-check
 
+      - name: Check agency calendar rules
+        run: python3 -B tests/sfbay_supplement_test.py
+
       - name: Unit and Workerd tests
         run: bun run test
 
@@ -48,6 +51,13 @@ jobs:
           preview_out=$(mktemp -d "$RUNNER_TEMP/transit-preview.XXXXXX")
           node node_modules/wrangler/bin/wrangler.js deploy --dry-run --env "" --outdir "$production_out"
           node node_modules/wrangler/bin/wrangler.js deploy --dry-run --env preview --outdir "$preview_out"
+          for bundle in "$production_out/index.js" "$preview_out/index.js"; do
+            test -s "$bundle"
+            if grep -Eq 'DiagnosticTaskStore|test://|test_prompt_with_arguments|test_simple_text|test_tool_with_task|test_custom_header' "$bundle"; then
+              echo "Diagnostic MCP fixtures found in a deployable bundle" >&2
+              exit 1
+            fi
+          done
         env:
           WRANGLER_SEND_METRICS: 'false'
 
@@ -71,6 +81,13 @@ jobs:
             ${{ runner.temp }}/transit-mcp-conformance-*/requirements.txt
             ${{ runner.temp }}/transit-mcp-conformance-*/conformance.log
             ${{ runner.temp }}/transit-mcp-conformance-*/run.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/probe-coverage.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/results/*/checks.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/product-results/*/checks.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/bare-results/*/checks.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/bare-conformance.log
+            ${{ runner.temp }}/transit-mcp-conformance-*/bare-summary.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/bare-control.json
             ${{ runner.temp }}/transit-mcp-conformance-*/summary.json
             ${{ runner.temp }}/transit-mcp-conformance-*/product-conformance.log
             ${{ runner.temp }}/transit-mcp-conformance-*/product-summary.json

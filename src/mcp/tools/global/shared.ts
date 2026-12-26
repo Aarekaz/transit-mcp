@@ -87,6 +87,39 @@ export function complete<Structured extends Record<string, unknown>>(structured:
   const cited = all.filter(source => source.kind !== 'gtfs_schedule' || named.has(source.feedId));
   return completeResult({ asOf, ...body, sources: named.size ? cited : all, attribution } as unknown as Structured);
 }
+const januarySchedules: Record<string, [string, string]> = {
+  AF: ['Angel Island Tiburon Ferry. The 15:00 sailing from Tiburon is for campers only.', 'https://angelislandferry.com/schedule'],
+  EE: ['Emery Express', 'https://liveattheemery.com/p/transportation/'],
+  EM: ['Emery Go-Round', 'https://emerygoround.com/standard-service/'],
+  GP: ['Golden Gate Park Shuttle', 'https://www.sfrecpark.org/1617/Golden-Gate-Park-Free-Shuttle'],
+  TF: ['Treasure Island Ferry', 'https://www.tisf.com/ferry'],
+  VC: ['Vacaville City Coach', 'https://citycoach.com/find-your-route/'],
+  VN: ['Vine Transit. American Canyon school trips are unconfirmed and omitted.', 'https://vinetransit.com/holidays/'],
+};
+
+/** Attach the source even to an empty board. Missing holiday data cannot establish a suspension. */
+export function scheduleNotes(data: TransitData, start: string, seconds: number, routeRefs: ReadonlySet<string>) {
+  const supplement = data.manifest.calendarSupplement;
+  const attribution: z.infer<typeof attributionSchema>[] = [];
+  const none = { attribution, unconfirmed: false };
+  if (!supplement || supplement.startDate !== '20270101' || data.coverage.id !== 'sfbay') return none;
+  const first = serviceDateAtInstant(Date.parse(start), 'America/Los_Angeles');
+  const last = serviceDateAtInstant(Date.parse(start) + seconds * 1000 - 1, 'America/Los_Angeles');
+  if (last < supplement.startDate || first > supplement.endDate) return none;
+  const operators = new Set(data.indexes.flatMap(index => index.routes.filter(route => routeRefs.has(route.ref))
+    .map(route => parseTransitRef(route.agencyRef)?.id)));
+  let unconfirmed = false;
+  for (const id of supplement.operators) {
+    const source = januarySchedules[id];
+    if (!source || !operators.has(id)) continue;
+    const holiday = id === 'TF' && first <= '20270101';
+    unconfirmed ||= holiday;
+    attribution.push({ text: 'Jan 1–7, 2027 schedule based on the operator timetable for ' + source[0] +
+      (holiday ? '. Jan 1 service is unconfirmed. Check with the operator.' : ''), url: source[1] });
+  }
+  return { attribution, unconfirmed };
+}
+
 export function metadata(coverageId?: string, data?: TransitData, asOf = new Date().toISOString()) {
   return { asOf, sources: data ? scheduleSources(data) : [], attribution: [...(getCoverage(coverageId ?? '')?.attribution ?? [])] };
 }

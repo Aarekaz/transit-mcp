@@ -55,7 +55,7 @@ describe('anonymous deployment configuration', () => {
       },
       apis: { wmata: 'replace-with-your-local-wmata-api-key' },
       regions: { sfbay: { apiKey: undefined, mode: 'off' } },
-      app: { environment: 'development', version: '6.3.1' },
+      app: { environment: 'development', version: '6.4.0' },
     });
     expect(new TextEncoder().encode(localVars.MCP_REQUEST_STATE_KEY).byteLength)
       .toBeGreaterThanOrEqual(32);

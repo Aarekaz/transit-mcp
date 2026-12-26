@@ -13,7 +13,7 @@ It covers:
 Nearly 100,000 requests served in the last 7 days.
 
 [![MCP](https://img.shields.io/badge/MCP-2026--07--28-blue)](https://modelcontextprotocol.io)
-[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.3.1-0f766e)](CHANGELOG.md)
+[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.4.0-0f766e)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange)](https://workers.cloudflare.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
@@ -82,7 +82,7 @@ All three regions serve the five global tools. Here's what they do:
 
 The NYC coverage also carries the Long Island Rail Road, Metro-North and NYC buses, and DC carries Metrobus. Journeys use every mode, buses included, and change between them on foot at stations such as Penn Station, Grand Central and Atlantic Terminal; LIRR and Metro-North departures show the track. The network planner searches compact timetables a cron builds in R2, then plans and validates the proposed lines exactly (see `src/transit/planner/network-plan.ts`). NYC bus predictions, locations and alerts come from MTA Bus Time; a self-hosted Worker without its key (`MTA_BUS_API_KEY`) serves NYC buses from the timetable only.
 
-Timetables are rebuilt at the edge when WMATA or MTA publish tables that actually changed. For the NYC subway, which MTA republishes about hourly, a change to yesterday, today or tomorrow is built once the published timetable is three hours old, and changes further out wait up to six hours. Live trains the timetable doesn't have yet still show up, from the realtime feed. The [SF Bay workflow](docs/sf-automation.md) validates the 511 archive, builds two weeks of timetables and verifies the replacement against live trips. An update that would remove most of a day's service is rejected, and one that makes live matching worse is rolled back. [Under the hood](https://transitmcp.com/docs/#how) on the docs page has the longer story, with diagrams. [DC and NYC global transit](docs/dc-nyc-global-transit.md) is the verification record. SF Bay data comes from 511 SF Bay and participating operators, with their attribution on every result.
+Timetables are rebuilt at the edge when WMATA or MTA publish tables that actually changed. For the NYC subway, which MTA republishes about hourly, a change to yesterday, today or tomorrow is built once the published timetable is three hours old, and changes further out wait up to six hours. Live trains the timetable doesn't have yet still show up, from the realtime feed. The [SF Bay workflow](docs/sf-automation.md) validates the 511 archive, builds two weeks of timetables and verifies the replacement against live trips. An update that would remove most of a day's service is rejected, and one that makes live matching worse is rolled back. [Under the hood](https://transitmcp.com/docs/#how) on the docs page has the longer story, with diagrams. [DC and NYC global transit](docs/dc-nyc-global-transit.md) is the verification record. For January 1–7, 2027, [operator timetables](docs/january-service.md) fill seven gaps in the regional calendar. SF Bay data comes from 511 SF Bay and participating operators, with their attribution on every result.
 
 ### Honest limits
 
@@ -129,7 +129,7 @@ node node_modules/wrangler/bin/wrangler.js deploy --env preview --dry-run --outd
 
 ## Verification
 
-Run `bun run build && bun run test && bun run test:apps`. The pinned conformance runner starts two isolated local Workers. One includes the prescribed diagnostic tools, prompts and resources and must pass every required scenario. The other runs the public catalog unchanged. It reports the raw missing fixtures separately and checks real transit behavior against the frozen product profile. See the [experimental scenarios](docs/conformance-experiments.md) for Tasks, JSON Schema and custom header checks. Run both with
+Run `bun run build && bun run test && bun run test:apps`. The [pinned conformance suite](docs/conformance-experiments.md) runs all 50 scenarios with isolated fixtures, verifies catalog-independent scenarios directly against the public Worker build and compares the full bare-catalog audit with its baseline. Every previously missing probe must pass with fixtures and every previous native success must remain intact. Run all three checks with
 
 ```bash
 ./scripts/run-conformance.sh

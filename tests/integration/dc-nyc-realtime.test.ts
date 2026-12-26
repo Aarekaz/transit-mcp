@@ -684,7 +684,12 @@ describe('Metrobus beside Metrorail in one coverage', () => {
   async function dcWithBus() {
     quiet();
     const artifact = await bandedArtifact('dc');
-    await composeFeed(artifact.db, 'dc', 'wmata_bus', BUS_FILES);
+    await composeFeed(artifact.db, 'dc', 'wmata_bus', {
+      ...BUS_FILES,
+      // The shared ID must be a boardable stop, with a subsequent call.
+      'stops.txt': BUS_FILES['stops.txt'] + 'B3,Union Station,38.8973,-77.0063\n',
+      'stop_times.txt': BUS_FILES['stop_times.txt'] + '9001,09:40:00,09:40:00,B3,3\n',
+    });
     const env = liveEnv(artifact.db, { WMATA_API_KEY: 'test-wmata-key' });
     const hub = wireHub(env, artifact.db, 'dc:wmata');
     const stamp = nowSeconds();

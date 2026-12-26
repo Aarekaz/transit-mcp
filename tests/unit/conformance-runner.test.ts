@@ -10,19 +10,21 @@ import type { Env } from '../../src/types';
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-function fixture(exitCode = 0, productCode = 0, failedExperiment = false) {
+function fixture(exitCode = 0, productCode = 0, failedExperiment = false, failedProbe = false, regressedBare = false) {
   const root = mkdtempSync(join(tmpdir(), 'transit-conformance-test-'));
   roots.push(root);
   const write = (path: string, source: string) => { const file = join(root, path); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, source); };
   write('node_modules/@modelcontextprotocol/conformance/package.json', JSON.stringify({ version: '0.2.0-alpha.11' }));
-  write('node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml', 'server:\n  - tools-list\nclient:\nnot_scored:\n  - scenario: tasks-lifecycle\n    leg: server\n    reason: extension\n');
-  write('scripts/mcp-conformance-profile.json', JSON.stringify({ profile: 'transit-mcp-2026-07-28-v2', revision: '2026-07-28', refereeVersion: '0.2.0-alpha.11',
+  write('node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml', 'server:\n  - tools-list\n  - tools-call-image\nclient:\nnot_scored:\n  - scenario: tasks-lifecycle\n    leg: server\n    reason: extension\n');
+  write('scripts/mcp-conformance-profile.json', JSON.stringify({ profile: 'transit-mcp-2026-07-28-v3', revision: '2026-07-28', refereeVersion: '0.2.0-alpha.11',
     requirementsSha256: createHash('sha256').update(readFileSync(join(root, 'node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml'))).digest('hex'),
-    diagnosticFollowups: {}, diagnosticWarnings: [],
+    nativeScenarios: ['tools-list'], fixtureOnlyScenarios: [], diagnosticWarnings: [],
+    bareControl: { shortBranches: {}, warnings: [], minimumSuccesses: 1, errors: { check: 'private-canary', image: 'private-canary' } },
+    originalProbes: { 'tasks-lifecycle': ['check'], 'tools-call-image': ['image'] }, setupSuccessors: {}, originalProbeCount: 2,
     experimentalChecks: { 'tasks-lifecycle': [['check', 'Fixture check']] },
-    productExperimentalBranches: { 'tasks-lifecycle': [['check', 'Fixture check', 'private-canary']] },
-    requiredChecks: { 'tools-list': [{ id: 'check', statuses: ['SUCCESS', 'FAILURE'] }] },
-    evidence: { real: { file: 'tests/real.test.ts', title: 'real contract' }, worker: { file: 'tests/workers/real.test.ts', title: 'real Worker contract' } }, diagnosticChecks: [] }));
+    requiredChecks: { 'tools-list': [{ id: 'check', name: 'Fixture check' }], 'tools-call-image': [{ id: 'image', name: 'Fixture check' }] },
+    evidence: { real: { file: 'tests/real.test.ts', title: 'real contract' }, worker: { file: 'tests/workers/real.test.ts', title: 'real Worker contract' } } }));
+  write('scripts/probe-tasks.ts', `process.exit(${failedProbe ? 1 : 0})`);
   write('node_modules/vitest/vitest.mjs', `
     import fs from 'node:fs';
     const worker = process.argv.includes(${JSON.stringify(join(root, 'vitest.workers.config.ts'))});
@@ -46,19 +48,27 @@ function fixture(exitCode = 0, productCode = 0, failedExperiment = false) {
   write('node_modules/@modelcontextprotocol/conformance/dist/index.js', `
     const fs = require('node:fs'), path = require('node:path');
     const args = process.argv.slice(2);
-    if (!args.includes('--requirements') || args[args.indexOf('--requirements')+1] !== '2026-07-28') process.exit(35);
+    const selected = args.includes('--scenario');
+    if (selected) {
+      if (args.includes('--requirements') || args[args.indexOf('--scenario')+1] !== 'tools-list'
+        || args[args.indexOf('--spec-version') + 1] !== '2026-07-28') process.exit(35);
+    } else if (!args.includes('--requirements') || args[args.indexOf('--requirements')+1] !== '2026-07-28') process.exit(35);
     if (args[0] === 'server') {
       fetch(args[args.indexOf('--url')+1].replace('/mcp','/info')).then(async r => {
         const info = await r.json();
         const output = args[args.indexOf('--output-dir') + 1];
-        const product = output.endsWith('/product-results');
+        const control = output.endsWith('/bare-results');
+        const product = control || output.endsWith('/product-results');
         if (!info.main.endsWith(product ? '/src/index.ts' : '/tests/conformance/worker.ts')) process.exit(36);
-        const code = product ? ${productCode} : ${exitCode};
+        const code = product && !selected ? 1 : product ? ${productCode} : ${exitCode};
         const experiment = product || ${failedExperiment} ? 'FAILURE' : 'SUCCESS';
-        for (const [name, status] of [['tools-list', code ? 'FAILURE' : 'SUCCESS'], ['tasks-lifecycle', experiment]]) {
+        const listFailure = control ? ${regressedBare} : code !== 0;
+        for (const [name, status] of [['tools-list', listFailure ? 'FAILURE' : 'SUCCESS'],
+          ['tools-call-image', product ? 'FAILURE' : 'SUCCESS'], ['tasks-lifecycle', experiment]]) {
+          if (selected && (name !== 'tools-list' || !product)) continue;
           const p = path.join(output, 'server-' + name + '-2026-10-18T00-00-00-000Z');
           fs.mkdirSync(p, { recursive: true });
-          fs.writeFileSync(path.join(p, 'checks.json'), JSON.stringify([{ id: 'check', name: 'Fixture check', description: 'Controlled lifecycle check', timestamp: '2026-10-18T00:00:00.000Z', specReferences: [], status, errorMessage: 'private-canary' }]));
+          fs.writeFileSync(path.join(p, 'checks.json'), JSON.stringify([{ id: name === 'tools-call-image' ? 'image' : 'check', name: 'Fixture check', description: 'Controlled lifecycle check', timestamp: '2026-10-18T00:00:00.000Z', specReferences: [], status, errorMessage: 'private-canary' }]));
         }
         console.log('Required conformance: fixture result; optional extensions reported separately');
         process.exit(code);
@@ -84,23 +94,29 @@ describe('managed local conformance runner', () => {
     const root = fixture(code, productCode);
     const result = await runner!.runConformance(root);
     roots.push(result.directory);
+    if (!('fullSuite' in result)) throw new Error('Unexpected bare audit');
     expect(result.officialExitCode).toBe(code);
     expect(result.productExitCode).toBe(productCode);
-    expect(result.diagnostic.passed).toBe(!code);
-    expect(result.product.passed).toBe(!productCode);
-    expect(result.productSummary.required.failed).toBe(productCode ? 1 : 0);
+    expect(result.fullSuite.diagnostic.passed).toBe(!code);
+    expect(result.nativeCatalog.product.passed).toBe(!productCode);
+    expect(result.nativeCatalog.summary.required.failed).toBe(productCode ? 1 : 0);
     expect(result.exitCode).toBe(code || productCode ? 1 : 0);
-    expect(result).toHaveProperty('summary.required');
-    expect(result.summary.required).toMatchObject({ scenarios: 1, passed: code ? 0 : 1, failed: code ? 1 : 0 });
-    expect(result.summary.notScored.extension).toMatchObject({ scenarios: 1, passed: 1, failed: 0 });
-    expect(result.productSummary.notScored.extension).toMatchObject({ scenarios: 1, passed: 0, failed: 1 });
-    expect(result.experimental.passed).toBe(true);
-    expect(JSON.stringify(result.summary)).not.toContain('private-canary');
+    expect(result.priorProbes).toEqual({ passed: true, resolved: 2, total: 2 });
+    expect(result.fullSuite.summary.required).toMatchObject({ scenarios: 2, passed: code ? 1 : 2, failed: code ? 1 : 0 });
+    expect(result.bareCatalog).toMatchObject({ rawExitCode: 1, regressionCheckPassed: true, successes: 1, failures: 2 });
+    const bare = JSON.parse(readFileSync(join(result.directory, 'bare-summary.json'), 'utf8'));
+    expect(bare).toMatchObject({ selection: 'full', exits: [{ code: 1 }], required: { passed: 1, failed: 1 } });
+    expect(existsSync(join(result.directory, 'bare-results'))).toBe(true);
+    expect(result.fullSuite.summary.notScored.extension).toMatchObject({ scenarios: 1, passed: 1, failed: 0 });
+    expect(result.nativeCatalog.summary.selection).toEqual(['tools-list']);
+    expect(result.nativeCatalog.summary.notScored.extension).toMatchObject({ scenarios: 0, passed: 0, failed: 0 });
+    expect(result.fullSuite.experimental.passed).toBe(true);
+    expect(JSON.stringify(result.fullSuite.summary)).not.toContain('private-canary');
     expect(existsSync(join(result.directory, 'requirements.txt'))).toBe(true);
     expect(readFileSync(join(root, '.dev.vars'), 'utf8')).toContain('private-canary');
     expect(readFileSync(join(result.directory, 'conformance.log'), 'utf8')).not.toContain('private-canary');
     const pids = readFileSync(join(root, 'worker-pid'), 'utf8').trim().split(' ').map(Number);
-    expect(pids).toHaveLength(2);
+    expect(pids).toHaveLength(3);
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
     const config = JSON.parse(readFileSync(join(result.directory, 'wrangler.json'), 'utf8'));
     expect(config.vars.SFBAY_MODE).toBe('off');
@@ -113,11 +129,48 @@ describe('managed local conformance runner', () => {
     const { runConformance } = await import('../../scripts/run-conformance.mjs');
     const result = await runConformance(fixture(0, 0, true));
     roots.push(result.directory);
+    if (!('fullSuite' in result)) throw new Error('Unexpected bare audit');
     expect(result).toMatchObject({
-      exitCode: 1, officialExitCode: 0, experimental: { passed: false },
-      product: { passed: true }, diagnostic: { passed: true },
+      exitCode: 1, officialExitCode: 0, priorProbes: { passed: false, resolved: 1 },
+      bareCatalog: { regressionCheckPassed: false },
+      nativeCatalog: { product: { passed: true } },
+      fullSuite: { diagnostic: { passed: true }, experimental: { passed: false } },
     });
-    expect(result.summary.notScored.extension).toMatchObject({ failed: 1 });
+    expect(result.fullSuite.summary.notScored.extension).toMatchObject({ failed: 1 });
+  });
+
+  it('blocks release on a newly failing native probe even when both positive suites pass', async () => {
+    const { runConformance } = await import('../../scripts/run-conformance.mjs');
+    const result = await runConformance(fixture(0, 0, false, false, true));
+    roots.push(result.directory);
+    expect(result).toMatchObject({
+      exitCode: 1, officialExitCode: 0, productExitCode: 0, priorProbes: { passed: true },
+      bareCatalog: { rawExitCode: 1, regressionCheckPassed: false, failures: 3 },
+    });
+    const control = JSON.parse(readFileSync(join(result.directory, 'bare-control.json'), 'utf8'));
+    expect(control.inventoryErrors).toContain('Unmatched bare-catalog failure: tools-list/check');
+  });
+
+  it('requires the real task probe on both Workers even with passing official checks', async () => {
+    const { runConformance } = await import('../../scripts/run-conformance.mjs');
+    const result = await runConformance(fixture(0, 0, false, true));
+    roots.push(result.directory);
+    expect(result).toMatchObject({
+      exitCode: 1, officialExitCode: 0, productExitCode: 0,
+      nativeCatalog: { product: { passed: false }, summary: { taskProbeExitCode: 1 } },
+      fullSuite: { diagnostic: { passed: false }, summary: { taskProbeExitCode: 1 } },
+    });
+  });
+
+  it('runs the unfiltered bare audit alone and preserves the raw referee failure', async () => {
+    const { runConformance } = await import('../../scripts/run-conformance.mjs');
+    const root = fixture(0, 1);
+    const result = await runConformance(root, { auditBare: true });
+    roots.push(result.directory);
+    expect(result).toMatchObject({ exitCode: 1, productSummary: { selection: 'full',
+      required: { failed: 2 }, notScored: { extension: { failed: 1 } } } });
+    expect(existsSync(join(result.directory, 'results'))).toBe(false);
+    expect(existsSync(join(result.directory, 'product-results'))).toBe(true);
   });
 
   it('refuses a different referee version before starting a Worker', async () => {
@@ -140,7 +193,7 @@ describe('managed local conformance runner', () => {
   it('fails closed on missing, malformed and skipped required reports', async () => {
     const { summarizeConformance } = await import('../../scripts/run-conformance.mjs');
     const root = fixture();
-    const requirements = readFileSync(join(root, 'node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml'), 'utf8');
+    const requirements = 'server:\n  - tools-list\nclient:\n';
     expect((await summarizeConformance(root, requirements)).required.missing).toBe(1);
     const directory = join(root, 'server-tools-list-2026-10-18T00-00-00-000Z');
     mkdirSync(directory);

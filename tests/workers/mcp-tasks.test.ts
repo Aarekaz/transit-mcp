@@ -31,6 +31,16 @@ async function start() {
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it('completes public transit prompt arguments without diagnostic fixtures', async () => {
+  const complete = (name: string, value: string) => request('completion/complete', {
+    ref: { type: 'ref/prompt', name }, argument: { name: 'city', value },
+  }, false);
+  expect(await complete('commute-planner', 'SF')).toMatchObject({ result: { completion: { values: ['sfbay'] } } });
+  expect(await complete('service-briefing', '')).toMatchObject({ result: { completion: { values: ['dc', 'nyc'] } } });
+  expect(await complete('service-briefing', 'sf')).toMatchObject({ result: { completion: { values: [] } } });
+  expect(await complete('test_prompt_with_arguments', '')).not.toHaveProperty('result.completion.values.0');
+});
+
 describe('public planning tasks', () => {
   it('creates a private plan_trip task and retrieves the encrypted result across requests', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);

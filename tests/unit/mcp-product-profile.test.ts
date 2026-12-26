@@ -5,16 +5,16 @@ import { modernMcpRequest, readMcpResponse } from '../helpers/mcp-request';
 import { createMockEnv } from '../setup';
 
 describe('product-specific MCP 2026 protocol profile', () => {
-  it('advertises only implemented capabilities and rejects unadvertised completion requests', async () => {
+  it('advertises completions for the public transit prompts', async () => {
     const handler = createMcpHandler(ctx => createMetroMcpServer({ env: createMockEnv({ SFBAY_MODE: 'dark' }), era: ctx.era }));
     try {
       const [discovery] = await readMcpResponse(await handler.fetch(await modernMcpRequest('server/discover')));
       const capabilities = (discovery as { result: { capabilities: Record<string, unknown> } }).result.capabilities;
-      expect(Object.keys(capabilities).sort()).toEqual(['extensions', 'prompts', 'resources', 'tools']);
+      expect(Object.keys(capabilities).sort()).toEqual(['completions', 'extensions', 'prompts', 'resources', 'tools']);
       const [completion] = await readMcpResponse(await handler.fetch(await modernMcpRequest('completion/complete', {
         ref: { type: 'ref/prompt', name: 'commute-planner' }, argument: { name: 'city', value: 'd' },
       })));
-      expect(completion).toMatchObject({ error: { code: -32601 } });
+      expect(completion).toMatchObject({ result: { completion: { values: ['dc'] } } });
     } finally { await handler.close(); }
   });
 

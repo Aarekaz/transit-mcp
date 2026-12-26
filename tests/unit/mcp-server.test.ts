@@ -136,6 +136,7 @@ describe('createMetroMcpServer', () => {
     const { server } = createMetroMcpServer(testContext());
 
     expect(server.getCapabilities()).toEqual({
+      completions: {},
       extensions: {
         'io.modelcontextprotocol/events': {},
         'io.modelcontextprotocol/skills': {},

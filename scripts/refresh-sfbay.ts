@@ -111,6 +111,9 @@ for (const [agency, trips] of Object.entries(expected)) {
   });
   if (manifest.calendarSupplement?.operators.includes(agency)) {
     assert(actual.every((count, i) => count === null || count === trips[i]), 'Calendar mismatch for ' + agency);
+  } else {
+    // New operator versions can change the timetable. Missing previously confirmed days need review.
+    assert(actual.every((count, i) => count === null || !trips[i] || count > 0), 'Missing January service for ' + agency + ' ' + JSON.stringify(actual));
   }
   if (actual.some(count => count !== null)) console.info('January 1–7', agency, JSON.stringify(actual));
 }
