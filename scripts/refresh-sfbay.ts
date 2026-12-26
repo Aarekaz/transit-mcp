@@ -86,12 +86,16 @@ for (let n = -1; n <= 12; n++) {
 }
 const sizes = await (await api('/inventory')).json() as Record<string, number>;
 const files = [...objects, ...compact];
-const missing = files.filter(file => sizes[file.key] !== file.byteLength);
-console.info('Verified', objects.length, 'timetable and', compact.length, 'search files. Uploading', missing.length);
+// Exercise every immutable upload path on a forced rebuild, even if the
+// publisher already holds the entire timetable. Existing bytes must match.
+const samples = new Set(process.env.REBUILD === 'true'
+  ? [descriptor.key, manifest.places![0]!.key, manifest.shards[0]!.key, compact[0]!.key] : []);
+const uploads = files.filter(file => sizes[file.key] !== file.byteLength || samples.has(file.key));
+console.info('Verified', objects.length, 'timetable and', compact.length, 'search files. Uploading', uploads.length);
 let next = 0;
 await Promise.all(Array.from({ length: 12 }, async () => {
-  while (next < missing.length) {
-    const item = missing[next++]!, bytes = await read(item);
+  while (next < uploads.length) {
+    const item = uploads[next++]!, bytes = await read(item);
     for (let attempt = 0; ; attempt++) {
       try {
         await api('/' + item.key, { method: 'PUT', headers: { 'x-sha256': item.sha256 }, body: bytes });
