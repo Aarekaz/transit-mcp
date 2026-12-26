@@ -195,6 +195,26 @@ export async function planForRider(context: MetroMcpContext, input: z.infer<type
     reasons: [...new Set(planned.flatMap(result => result.reasons))], itineraries: found.map(result => result.itineraries[0]!), notice });
 
   async function planPair(origin: Reading, destination: Reading) {
+    const result = await searchPair(origin, destination);
+    if (!planningData.manifest.calendarSupplement) return result;
+    // The network planner can return early with only route hints when a day
+    // is missing. Apply the same source and holiday rules to both paths.
+    const routes = new Set<string>(result.itineraries.flatMap(option =>
+      option.legs.flatMap(leg => leg.kind === 'transit' ? [leg.routeRef] : [])));
+    if (!result.itineraries.length && 'routeHints' in result) {
+      for (const route of result.routeHints?.direct ?? []) {
+        if (!args.routes || args.routes.includes(route.ref)) routes.add(route.ref);
+      }
+    }
+    const notes = scheduleNotes(planningData, args.departAt, args.windowSeconds, routes);
+    result.attribution.push(...notes.attribution);
+    if (notes.unconfirmed && !result.itineraries.length && !result.reasons.includes('COVERAGE_UNAVAILABLE')) {
+      result.reasons.push('COVERAGE_UNAVAILABLE');
+    }
+    return result;
+  }
+
+  async function searchPair(origin: Reading, destination: Reading) {
     const data = planningData, coverageId = planningCoverage;
     const resolved = { origin: origin.endpoint, destination: destination.endpoint };
     const label = (reading: Reading) => reading.label ?? (typeof reading.endpoint === 'string' ? null : 'your point');
@@ -368,17 +388,7 @@ export async function planForRider(context: MetroMcpContext, input: z.infer<type
     };
     // Every rider-facing time in the agency's clock: walks are computed in UTC, rides in local time.
     const timezone = coverageTimezone(data), local = (instant: string) => localTime(instant, timezone);
-    const usedRoutes = new Set(result.candidates.flatMap(option => option.legs.flatMap(leg => leg.kind === 'transit' ? [leg.routeRef] : [])));
-    if (!usedRoutes.size && typeof resolved.origin === 'string') {
-      for (const index of data.indexes) for (const route of index.stopRoutes[resolved.origin] ?? []) {
-        if (!args.routes || args.routes.includes(route)) usedRoutes.add(route);
-      }
-    }
-    const notes = scheduleNotes(data, args.departAt ?? now, args.windowSeconds, usedRoutes);
-    meta.attribution.push(...notes.attribution);
-    const reasons = [...result.reasons, ...realtimeReads.flatMap(read => read.reasons)];
-    if (notes.unconfirmed && !result.candidates.length) reasons.push('COVERAGE_UNAVAILABLE');
-    return { ...meta, status: result.status, reasons: [...new Set(reasons)], itineraries: result.candidates.map(candidate => ({ ...candidate,
+    return { ...meta, status: result.status, reasons: [...new Set([...result.reasons, ...realtimeReads.flatMap(read => read.reasons)])], itineraries: result.candidates.map(candidate => ({ ...candidate,
       accessibility: args.accessibility, requestedWindowSeconds: input.windowSeconds,
       ...(args.routes ? { routes: args.routes } : {}),
       ...(candidate.origin !== requested.origin ? { requestedOrigin: requested.origin } : {}),

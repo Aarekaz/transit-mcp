@@ -81,6 +81,13 @@ describe('global transit MCP boundary', () => {
     const holiday = await board('01');
     expect(holiday).toMatchObject({ status: 'unavailable', reasons: expect.arrayContaining(['COVERAGE_UNAVAILABLE']), departures: [] });
     expect(holiday.attribution.at(-1).text).toMatch(/unconfirmed/);
+    const env = { ...f.env, TRANSIT_NETWORK_PLANNING: '["sfbay"]', TRANSIT_PLANNING_OFF: '["sfbay"]' };
+    const plan = (await call(env, 'plan_trip', {
+      origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') },
+      departAt: '2027-01-01T10:00:00-08:00', maxWalkMetres: 0, maxTransfers: 0,
+    })).result.structuredContent;
+    expect(plan).toMatchObject({ outcome: 'data_unavailable', reasons: expect.arrayContaining(['COVERAGE_UNAVAILABLE']) });
+    expect(plan.attribution.at(-1).text).toMatch(/unconfirmed/);
     expect((await board('02')).attribution.at(-1).text).toMatch(/Treasure Island Ferry/);
     expect((await board('08')).attribution).toHaveLength(holiday.attribution.length - 1);
     const found = (await call(f.env, 'find_transit', { coverage: 'sfbay' })).result.structuredContent;

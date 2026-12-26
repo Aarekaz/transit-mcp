@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.4.1] - 2026-12-26
+
+### Fixed
+
+- When a search returns only route suggestions, keep the operator's holiday caveat. The January 1 Treasure Island Ferry search now reports unconfirmed service instead of implying there is no trip.
+
 ## [6.4.0] - 2026-12-26
 
 ### Added
@@ -417,19 +423,7 @@ elicitations, subscribable resources.
   It is no longer pretty-printed with 2-space indentation — clients that parse
   it as JSON are unaffected; clients that displayed it raw will see compact JSON.
 
-## [Unreleased]
-
-## [6.4.0] - 2026-12-26
-
-### Added
-
-- City completions for the commute and service prompts. Local conformance checks now require successful fixture evidence for all 62 previously missing probes and protect the unchanged rider catalog separately.
-- Published operator schedules for January 1–7 where seven 511 calendars had gaps. See the [daily totals and exceptions](docs/january-service.md). A new agency version takes precedence and missing confirmed service blocks publication.
-
-### Fixed
-
-- Departure boards exclude terminal arrivals even when the agency permits pickup at the final stop. Journey and board results cite supplemental timetables and flag the unconfirmed January 1 Treasure Island Ferry schedule.
- - Security and Testing Improvements
+## [Unreleased] - Security and Testing Improvements
 
 ### Added
 
