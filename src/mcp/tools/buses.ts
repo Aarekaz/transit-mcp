@@ -1,9 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { WMATAError } from '../../error-handler';
+import { formatEntityRef } from '../../transit/core/refs';
+import { sanitizeTransitText } from '../../transit/gtfs/realtime/freshness';
 import { getTransitClient } from '../../transit/registry';
 import type { WMATAClient } from '../../transit/wmata-client';
 import type { MetroMcpContext } from '../context';
 import { TRANSIT_BOARD_TOOL_META } from '../apps';
+import { departureBoard } from './global/departures';
+import { guarded } from './global/shared';
 import {
   complete,
   coordinatesSchema,
@@ -42,21 +47,41 @@ export function registerBusTools(
     },
     async ({ stopId }, handlerContext) => withTransitErrors(async () => {
       const signal = handlerContext.mcpReq.signal;
-      const predictions = await (getTransitClient(
-        'dc',
-        context.env,
-      ) as WMATAClient).getBusPredictions(stopId, signal);
-      return complete({
-        city: 'dc' as const,
-        stopId,
-        predictions: predictions.map(prediction => ({
+      try {
+        const client = getTransitClient('dc', context.env) as WMATAClient;
+        const nextBus = await client.getBusPredictions(stopId, signal);
+        const predictions = nextBus.map(prediction => ({
           route: prediction.RouteID,
           direction: prediction.DirectionText,
           minutesAway: prediction.Minutes,
           vehicleId: prediction.VehicleID ?? null,
           tripId: prediction.TripID ?? null,
-        })),
-      });
+        }));
+        return complete({ city: 'dc' as const, stopId, predictions });
+      } catch (error) {
+        if (!(error instanceof WMATAError) || error.statusCode === undefined || error.statusCode < 500) throw error;
+        // NextBus can fail independently of WMATA's GTFS-RT feed. Keep the original
+        // error unless we can prove a live prediction at this exact boarding stop.
+        const stopRef = formatEntityRef({ coverage: 'dc', feed: 'wmata_bus', kind: 'stop', id: stopId });
+        const rows = await guarded(handlerContext, async () => {
+          const board = await departureBoard(context, { stopRef, windowSeconds: 3600, selection: 'first', limit: 100 }, handlerContext);
+          return board.status === 'realtime' ? board.departures : [];
+        }, () => []);
+        signal.throwIfAborted();
+        if (!Array.isArray(rows)) throw error;
+        const now = Date.now();
+        const predictions = rows.flatMap(row => {
+          // This compact result has no field for advance reservations or special pickup rules.
+          if (row.stopRef !== stopRef || row.scheduleMatch !== 'matched' || row.pickupType !== 0
+            || row.status !== 'realtime' || !row.predictedTime) return [];
+          const minutesAway = Math.floor((Date.parse(row.predictedTime) - now) / 60_000);
+          if (minutesAway < 0) return [];
+          // GTFS trip references are not NextBus vehicle or trip identifiers.
+          return [{ route: row.routeName, direction: sanitizeTransitText(row.headsign), minutesAway, vehicleId: null, tripId: null }];
+        });
+        if (!predictions.length) throw error;
+        return complete({ city: 'dc' as const, stopId, predictions });
+      }
     }, handlerContext.mcpReq.signal),
   );
 

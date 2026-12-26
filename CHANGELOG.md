@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.2.1] - 2026-12-26
+
+### Fixed
+
+- When WMATA NextBus returns a server error, `get_bus_predictions` can use fresh WMATA trip updates for the exact stop. If there are no live predictions, the tool preserves the error. It never substitutes a timetable for a prediction.
+
 ## [6.2.0] - 2026-12-26
 
 ### Added

@@ -20,7 +20,7 @@ export const EXPECTED_CATALOG_TOOL_NAMES = [...EXPECTED_TOOL_NAMES, ...EXPECTED_
 export const EXPECTED_SERVER_INFO = {
   name: 'transit-mcp',
   title: 'Transit MCP',
-  version: '6.2.0',
+  version: '6.2.1',
   description:
     'Trips, departures, alerts and vehicles for NYC, DC and the SF Bay Area.',
   websiteUrl: 'https://transitmcp.com',

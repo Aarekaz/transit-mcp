@@ -3,7 +3,7 @@
   "name": "com.transitmcp/transit-mcp",
   "title": "Transit MCP",
   "description": "Trips, departures, alerts and vehicles for NYC, DC and the SF Bay Area.",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "websiteUrl": "https://transitmcp.com",
   "repository": {
     "url": "https://github.com/Aarekaz/transit-mcp",

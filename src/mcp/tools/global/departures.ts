@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/server';
+import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { traced } from '../../../transit/trace';
 import type { MetroMcpContext } from '../../context';
@@ -28,18 +28,26 @@ const frequencySchema = z.strictObject({ ...departureShape, tripTemplateRef: z.s
   headwaySeconds: z.number().int(), exactTimes: z.literal(false) });
 type Unnamed<T> = Omit<T, 'routeName' | 'stopName' | 'stepFree' | 'arrival'> & { arrival?: Omit<NonNullable<z.infer<typeof departureSchema>['arrival']>, 'stopName'> | null };
 
+const departureInput = z.strictObject({ stopRef: boundedText.optional().describe('Exact stop or station reference. Give this or stop.'),
+  stop: boundedText.optional().describe('Stop or station name, with coverage. Give this or stopRef.'), coverage: coverageSchema.optional(), at: instantSchema.optional(), windowSeconds: z.number().int().default(7200).describe('Search window in seconds, 1 through 604800 (seven days).'),
+  toStopRef: boundedText.optional().describe('Destination stop or station: only trips that go on to stop there are listed, each with its arrival time there.'),
+  toStop: boundedText.optional().describe('Destination stop or station name, with coverage. Give this or toStopRef, or neither.'),
+  routeRefs: z.array(boundedText).max(20).optional(), agencyRefs: z.array(boundedText).max(20).optional(), selection: z.enum(['first', 'last']).default('first'), limit: z.number().int().min(1).max(100).default(20) });
+
 export function registerDeparturesTool(server: McpServer, context: MetroMcpContext): void {
   server.registerTool('get_departures', {
     title: 'Departures at a stop', description: 'Next, first or last rides from a stop or station. Use toStop for direct trips that reach a destination and their arrival times. Pass the dated tripInstanceRef to get_vehicle_status for tracking. For changes use plan_trip. Clarify ambiguous places.',
     annotations: readOnlyLive('Departures at a stop'),
-    inputSchema: z.strictObject({ stopRef: boundedText.optional().describe('Exact stop or station reference. Give this or stop.'),
-      stop: boundedText.optional().describe('Stop or station name, with coverage. Give this or stopRef.'), coverage: coverageSchema.optional(), at: instantSchema.optional(), windowSeconds: z.number().int().default(7200).describe('Search window in seconds, 1 through 604800 (seven days).'),
-      toStopRef: boundedText.optional().describe('Destination stop or station: only trips that go on to stop there are listed, each with its arrival time there.'),
-      toStop: boundedText.optional().describe('Destination stop or station name, with coverage. Give this or toStopRef, or neither.'),
-      routeRefs: z.array(boundedText).max(20).optional(), agencyRefs: z.array(boundedText).max(20).optional(), selection: z.enum(['first', 'last']).default('first'), limit: z.number().int().min(1).max(100).default(20) }),
+    inputSchema: departureInput,
     outputSchema: z.strictObject({ ...resultShape, departures: z.array(departureSchema), frequencyWindows: z.array(frequencySchema),
       otherStations: z.array(candidateSchema).optional().describe('The same place in another network (the LIRR at Penn Station): call again with its ref for its departures.') }),
-  }, async (args, handler) => guarded(handler, () => traced('get_departures', async () => {
+  }, (args, handler) => guarded(handler, () => traced('get_departures', async () =>
+    complete(await departureBoard(context, args, handler))),
+    () => complete({ ...unavailable(args.stopRef ? parseTransitRef(args.stopRef)?.coverage : getCoverage(args.coverage ?? '')?.id), departures: [], frequencyWindows: [] })));
+}
+
+/** Shared board before MCP serialization, including the same freshness and cancellation checks. */
+export async function departureBoard(context: MetroMcpContext, args: z.infer<typeof departureInput>, handler: ServerContext) {
     checkState(handler);
     if (args.windowSeconds < 1 || args.windowSeconds > 604800) throw new TransitToolError('TIME_OUTSIDE_WINDOW');
     if (!args.stopRef === !args.stop || args.toStopRef && args.toStop) throw new TransitToolError('INVALID_TRANSIT_REF');
@@ -49,10 +57,10 @@ export function registerDeparturesTool(server: McpServer, context: MetroMcpConte
       const coverageId = getCoverage(args.coverage ?? '')?.id;
       if (!coverageId) throw new TransitToolError('ENTITY_NOT_FOUND');
       data = await loadData(context, coverageId, handler.mcpReq.signal);
-      if (!data) return complete({ ...unavailable(coverageId), departures: [], frequencyWindows: [] });
+      if (!data) return { ...unavailable(coverageId), departures: [], frequencyWindows: [] };
       const places = stopPlaces(data, args.stop);
       if (!places.length) throw new TransitToolError('ENTITY_NOT_FOUND', closestStops(data, args.stop));
-      if (places.length > MAX_DISCOVERY_CANDIDATES) return complete({ ...unavailable(coverageId, data, ['SCOPE_LIMIT_EXCEEDED']), departures: [], frequencyWindows: [] });
+      if (places.length > MAX_DISCOVERY_CANDIDATES) return { ...unavailable(coverageId, data, ['SCOPE_LIMIT_EXCEEDED']), departures: [], frequencyWindows: [] };
       if (places.length > 1) throw ambiguousPlaces(args.stop, places);
       stopRef = places[0]!.candidate.ref; members = places[0]!.members;
     }
@@ -60,7 +68,7 @@ export function registerDeparturesTool(server: McpServer, context: MetroMcpConte
     for (const ref of args.routeRefs ?? []) validRef(ref, ['route']);
     for (const ref of args.agencyRefs ?? []) validRef(ref, ['agency']);
     data ??= await loadData(context, stop.coverage, handler.mcpReq.signal);
-    if (!data) return complete({ ...unavailable(stop.coverage), departures: [], frequencyWindows: [] });
+    if (!data) return { ...unavailable(stop.coverage), departures: [], frequencyWindows: [] };
     knownEntity(data, stopRef!);
     for (const ref of [...args.routeRefs ?? [], ...args.agencyRefs ?? []]) knownEntity(data, ref);
     const now = new Date().toISOString(), nowSeconds = Date.parse(now) / 1000;
@@ -69,7 +77,7 @@ export function registerDeparturesTool(server: McpServer, context: MetroMcpConte
     if (args.toStop) {
       const places = stopPlaces(data, args.toStop);
       if (!places.length) throw new TransitToolError('ENTITY_NOT_FOUND', closestStops(data, args.toStop));
-      if (places.length > MAX_DISCOVERY_CANDIDATES) return complete({ ...unavailable(stop.coverage, data, ['SCOPE_LIMIT_EXCEEDED']), departures: [], frequencyWindows: [] });
+      if (places.length > MAX_DISCOVERY_CANDIDATES) return { ...unavailable(stop.coverage, data, ['SCOPE_LIMIT_EXCEEDED']), departures: [], frequencyWindows: [] };
       if (places.length > 1) throw ambiguousPlaces(args.toStop, places);
       toRef = places[0]!.candidate.ref; toMembers = places[0]!.members;
     }
@@ -109,7 +117,7 @@ export function registerDeparturesTool(server: McpServer, context: MetroMcpConte
     // cannot yet prove: refuse it rather than hide service or resurrect replaced calls.
     // ADDED trains are shown as observed rows (scheduleMatch: unmatched_trip).
     if (feed.payload?.some(update => ['DUPLICATED', 'REPLACEMENT'].includes(update.scheduleRelationship ?? ''))) {
-      return complete({ ...meta, sources, status: 'unavailable' as const, reasons: ['REALTIME_UNAVAILABLE' as const], departures: [], frequencyWindows: [] });
+      return { ...meta, sources, status: 'unavailable' as const, reasons: ['REALTIME_UNAVAILABLE' as const], departures: [], frequencyWindows: [] };
     }
     const judged = judgedAt(nowSeconds, feed.producerTimestampSeconds);
     const fresh = feed?.status === 'realtime' && feed.producerTimestampSeconds !== undefined && judged >= feed.producerTimestampSeconds && judged - feed.producerTimestampSeconds <= data.coverage.thresholds.tripUpdates.realtimeSeconds;
@@ -187,8 +195,7 @@ export function registerDeparturesTool(server: McpServer, context: MetroMcpConte
       arrival: row.arrival ? { ...row.arrival, scheduledTime: localTime(row.arrival.scheduledTime, row.agencyTimezone), predictedTime: localTime(row.arrival.predictedTime, row.agencyTimezone), stopName: arrivalStation(row.arrival.stopRef) } : null });
     // Frequency templates have no instance times; keep those that serve the destination later.
     const windows = toWithin ? schedule.frequencyWindows.filter(window => trips.get(window.tripRef)?.stopTimes.some(call => call.sequence > window.stopSequence && destinationStops.has(call.stopRef) && call.dropOffType !== 1)) : schedule.frequencyWindows;
-    return complete({ ...meta, sources,
+    return { ...meta, sources,
       status: departures.some(row => row.status === 'realtime') ? 'realtime' as const : schedule.status, reasons: [...new Set([...schedule.reasons, ...feed.reasons])],
-      departures: departures.map(withArrival), frequencyWindows: windows.map(named), ...(otherStations.length ? { otherStations } : {}) });
-  }), () => complete({ ...unavailable(args.stopRef ? parseTransitRef(args.stopRef)?.coverage : getCoverage(args.coverage ?? '')?.id), departures: [], frequencyWindows: [] })));
+      departures: departures.map(withArrival), frequencyWindows: windows.map(named), ...(otherStations.length ? { otherStations } : {}) };
 }

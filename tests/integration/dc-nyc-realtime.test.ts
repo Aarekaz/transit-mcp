@@ -694,6 +694,44 @@ describe('Metrobus beside Metrorail in one coverage', () => {
     return { ...artifact, env, bus: (id: string) => formatEntityRef({ coverage: 'dc', feed: 'wmata_bus', kind: 'stop', id }) };
   }
 
+  it.each([
+    { status: 500, age: 0, pickup: 0, recover: true },
+    { status: 500, age: 3600, pickup: 0, recover: false },
+    { status: 500, age: 0, pickup: 2, recover: false },
+    { status: 404, age: 0, pickup: 0, recover: false },
+  ])('requires a fresh regular pickup for NextBus fallback (HTTP $status, feed age $age, pickup $pickup)', async ({ status, age, pickup, recover }) => {
+    quiet();
+    const stopId = '1001051';
+    const { db } = await bandedArtifact('dc');
+    await composeFeed(db, 'dc', 'wmata_bus', { ...BUS_FILES,
+      'stops.txt': BUS_FILES['stops.txt'].replace('B1', stopId),
+      'stop_times.txt': 'trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n' +
+        `9001,09:03:00,09:03:00,${stopId},1,${pickup}\n9001,09:15:00,09:15:00,PF_A02_C,2,0\n`,
+    });
+    const env = liveEnv(db);
+    const hub = wireHub(env, db, 'dc:wmata_bus');
+    const stamp = nowSeconds() - age;
+    const network = upstream({
+      'bus-gtfsrt-tripupdates.pb': feedBytes(stamp, [{ id: 'bus', tripUpdate: {
+        trip: { tripId: '9001', routeId: 'D80', startDate: SERVICE_DATE },
+        stopTimeUpdate: [{ stopId, stopSequence: 1, departure: { time: civil('09:05:00') } },
+          { stopId: 'PF_A02_C', stopSequence: 2, arrival: { time: civil('09:17:00') } }],
+      } }]),
+      'bus-gtfsrt-vehiclepositions.pb': feedBytes(stamp, []),
+      'bus-gtfsrt-alerts.pb': feedBytes(stamp, []),
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input =>
+      new Request(input).url.includes('/NextBusService.svc/') ? new Response(null, { status }) : network.fetcher(input));
+    await hub.alarm();
+    const result = await callTool(env, 'get_bus_predictions', { stopId });
+    if (!recover) {
+      expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining(`(${status})`) }] });
+      return;
+    }
+    expect(result.structuredContent).toEqual({ city: 'dc', stopId,
+      predictions: [{ route: 'D80', direction: 'South to Union Station', minutesAway: 6, vehicleId: null, tripId: null }] });
+  });
+
   it('keeps each feed’s stops apart even when their IDs collide', async () => {
     const f = await dcWithBus();
     const atBus = (await callTool(f.env, 'get_departures', { stopRef: f.bus('PF_A02_C'), windowSeconds: 3600 })).structuredContent;
