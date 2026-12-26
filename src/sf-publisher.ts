@@ -133,7 +133,7 @@ async function publish(bucket: R2Bucket, request: Request, prior: Snapshot) {
   ensure(manifest.places[0]?.discoverySha256 === discovery && manifest.shards.every(shard =>
     sizes[compactKey('sfbay', shard.sha256, discovery)]), 'Incomplete search index');
   const state = await source(bucket);
-  ensure(state.sha256 === manifest.sources[0].archiveSha256 && state.retrievedAt === manifest.sources[0].retrievedAt, 'Superseded archive');
+  ensure(state.sha256 === (manifest.sources[0].derivedFrom?.archiveSha256 ?? manifest.sources[0].archiveSha256) && state.retrievedAt === manifest.sources[0].retrievedAt, 'Superseded archive');
   const current = prior.pointer.current;
   if (artifactVersion === current) return Response.json({ result: 'unchanged' });
   ensure(!prior.pointer.pendingSince && current === request.headers.get('if-match'), 'Stale build');
@@ -153,7 +153,7 @@ export default {
       const prior = await snapshot(bucket);
       if (route === '/status' && request.method === 'GET') {
         const { manifest } = await new StaticArtifactStore(bucket).read(prior.pointer.current);
-        return Response.json({ ...prior.pointer, source: await source(bucket), published: manifest.sources[0]?.archiveSha256,
+        return Response.json({ ...prior.pointer, source: await source(bucket), published: manifest.sources[0]?.derivedFrom?.archiveSha256 ?? manifest.sources[0]?.archiveSha256,
           through: scheduleReadiness(SFBAY_COVERAGE, manifest, Date.now()).feeds[0]?.through });
       }
       if (route === '/source' && request.method === 'GET') {

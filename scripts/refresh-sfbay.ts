@@ -6,6 +6,7 @@ import { buildCompactBand } from '../src/transit/planner/compact';
 import { compactKey } from '../src/transit/planner/network-plan';
 import { serviceDateAtInstant, shiftServiceDate } from '../src/transit/planner/service-day';
 import { decodeDiscoveryIndex, decodeScheduleShard, decodePlacesIndex, sha256 } from '../src/transit/gtfs/static/shards';
+import { parseTransitRef } from '../src/transit/core/refs';
 import { staticVersion } from '../src/transit/gtfs/realtime/snapshot-store';
 import type { ArtifactManifestV2 } from '../src/transit/gtfs/static/schema';
 
@@ -70,11 +71,30 @@ const discovery = decodeDiscoveryIndex(await read(descriptor));
 assert(discovery.stops.length >= 18_000 && discovery.routes.length >= 600, 'Unexpected loss of regional stops or routes');
 assert.equal(decodePlacesIndex(await read(manifest.places![0]!)).discoverySha256, descriptor.sha256);
 const compact: FileRef[] = [], counts = new Map<string, number>();
+// A healthy regional total can still hide a missing operator. Verify the
+// compiled rides, including holidays, independently of the calendar patch.
+const expected: Record<string, number[]> = {
+  AF: [7, 7, 7, 0, 0, 0, 0], EE: [0, 0, 0, 16, 16, 16, 16],
+  EM: [0, 44, 31, 133, 133, 133, 133], GP: [71, 71, 71, 32, 32, 32, 32],
+  TF: [0, 26, 26, 28, 28, 28, 28], VC: [0, 101, 0, 158, 158, 158, 158],
+  VN: [0, 176, 52, 279, 279, 279, 279],
+};
+const agencies = new Map(discovery.routes.map(route => [route.ref, parseTransitRef(route.agencyRef)!.id]));
+const byOperator = new Map<string, Map<string, number>>();
+const source = manifest.sources[0]!;
+assert.equal(source.derivedFrom?.archiveSha256 ?? source.archiveSha256, state.source.sha256);
 for (const item of manifest.shards) {
   const shard = decodeScheduleShard(await read(item));
-  assert(shard.source.archiveSha256 === state.source.sha256 && shard.window.startDate === item.window.startDate);
+  assert(shard.source.archiveSha256 === source.archiveSha256 && shard.source.sha256 === source.sha256
+    && shard.window.startDate === item.window.startDate);
   const day = shard.window.startDate;
   counts.set(day, (counts.get(day) ?? 0) + shard.trips.length);
+  const daily = byOperator.get(day) ?? new Map<string, number>();
+  for (const trip of shard.trips) {
+    const agency = agencies.get(trip.routeRef)!;
+    daily.set(agency, (daily.get(agency) ?? 0) + 1);
+  }
+  byOperator.set(day, daily);
   const key = compactKey('sfbay', item.sha256, descriptor.sha256);
   const packed = buildCompactBand(shard, discovery, item.sha256, descriptor.sha256);
   await Bun.write(join(build, key), packed);
@@ -83,6 +103,16 @@ for (const item of manifest.shards) {
 for (let n = -1; n <= 12; n++) {
   const day = shiftServiceDate(today, n);
   assert((counts.get(day) ?? 0) >= 13_000, 'Unexpected loss of regional trips on ' + day);
+}
+for (const [agency, trips] of Object.entries(expected)) {
+  const actual = trips.map((_, index) => {
+    const perDay = byOperator.get('2027010' + (index + 1));
+    return perDay ? perDay.get(agency) ?? 0 : null;
+  });
+  if (manifest.calendarSupplement?.operators.includes(agency)) {
+    assert(actual.every((count, i) => count === null || count === trips[i]), 'Calendar mismatch for ' + agency);
+  }
+  if (actual.some(count => count !== null)) console.info('January 1–7', agency, JSON.stringify(actual));
 }
 const sizes = await (await api('/inventory')).json() as Record<string, number>;
 const files = [...objects, ...compact];
@@ -139,6 +169,9 @@ for (let attempt = 0; attempt < 18; attempt++) {
     assert(board?.sources?.some((s: { kind: string; scheduleVersion: string; ageSeconds: number | null }) =>
       s.kind === 'trip_updates' && s.scheduleVersion === manifest.sources[0]!.sha256 && s.ageSeconds !== null && s.ageSeconds <= 180),
       'Waiting for a fresh published 511 snapshot');
+    // Wake the slower alert and position feeds for the new version too.
+    if (attempt === 0) await Promise.allSettled(['get_service_status', 'get_vehicle_status'].map(name =>
+      publicTool(name, { coverage: 'sfbay', stop: 'SFO' })));
     await openTrip(midday(shiftServiceDate(today, 1)));
     await openTrip(midday(last));
     const check = await (await api('/confirm', { method: 'POST', headers: { 'if-match': artifactVersion } })).json();

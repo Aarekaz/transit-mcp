@@ -60,9 +60,12 @@ const compiled = await compileSchedule({ coverage, feedId, files, window,
 // Binding the archive hash before partitioning stamps it into every shard's source.
 compiled.shard.source.archiveSha256 = archiveSha256;
 compiled.manifest.sources[0]!.archiveSha256 = archiveSha256;
-// A derived archive (publisher files removed, never edited) records what it came from.
+// A derived archive retains the identity of its unmodified source.
+const calendarOperators = process.env.TRANSIT_CALENDAR_OPERATORS;
+if (calendarOperators && (feedId !== 'sf511' || !process.env.TRANSIT_DERIVED_FROM_SHA256 ||
+    !/^[A-Z]{2}(,[A-Z]{2})*$/.test(calendarOperators))) throw new Error('Invalid calendar provenance');
 if (process.env.TRANSIT_DERIVED_FROM_SHA256) {
-  const derivedFrom = { archiveSha256: process.env.TRANSIT_DERIVED_FROM_SHA256, excludedFiles: required('TRANSIT_DERIVED_EXCLUDED_FILES').split(','),
+  const derivedFrom = { archiveSha256: process.env.TRANSIT_DERIVED_FROM_SHA256, excludedFiles: calendarOperators ? [] : required('TRANSIT_DERIVED_EXCLUDED_FILES').split(','),
     reason: required('TRANSIT_DERIVED_REASON') };
   if (derivedFrom.excludedFiles.some(name => name in files)) throw new Error('An excluded file is still present');
   compiled.shard.source.derivedFrom = derivedFrom;
@@ -88,6 +91,9 @@ const partitioned = await partitionSchedule(compiled, bandSeconds, {
   writeBand: async (key, bytes) => { await Bun.write(join(outputDirectory, key), bytes); },
 });
 partitioned.manifest.validator = { ...validator, ...systemErrors };
+if (calendarOperators) {
+  partitioned.manifest.calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: calendarOperators.split(',') };
+}
 const mergeInto = process.env.TRANSIT_MERGE_INTO;
 const base = mergeInto ? await Bun.file(join(mergeInto, 'manifest.json')).json() : null;
 const manifest = composeManifest(base, partitioned.manifest);

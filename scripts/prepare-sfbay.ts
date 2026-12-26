@@ -17,7 +17,7 @@ if (await digest(jar) !== '19293ddd9b6f954f216d4f12054bd8a3232921751c4484339e339
 // restricted publisher. Local runs keep using the operator's Wrangler session.
 const staged = process.argv[3];
 const dir = await realpath(staged ?? await mkdtemp(join(tmpdir(), 'transit-sf511-')));
-const archive = join(dir, 'sf511.zip'), report = join(dir, 'report'), build = join(dir, 'build');
+const original = join(dir, 'sf511.zip'), report = join(dir, 'report'), build = join(dir, 'build');
 console.info('Local workspace', dir);
 async function run(cmd: string[], env: Record<string, string> = {}) {
   const child = Bun.spawn(cmd, { stdout: 'inherit', stderr: 'inherit', env: { ...process.env, ...env } });
@@ -29,8 +29,21 @@ const get = (name: string, file: string) => run(['node', 'node_modules/wrangler/
 if (!staged) await get('state.json', join(dir, 'state.json'));
 const { sha256: hash, retrievedAt } = await Bun.file(join(dir, 'state.json')).json();
 if (!/^[a-f0-9]{64}$/.test(hash) || !Number.isFinite(Date.parse(retrievedAt))) throw new Error('Invalid 511 source identity');
-if (!staged) await get(`${hash}.zip`, archive);
-if (await digest(archive) !== hash) throw new Error('511 archive digest mismatch');
+if (!staged) await get(`${hash}.zip`, original);
+if (await digest(original) !== hash) throw new Error('511 archive digest mismatch');
+const today = serviceDateAtInstant(Date.now(), 'America/Los_Angeles');
+const start = shiftServiceDate(today, -1), end = shiftServiceDate(today, 12);
+let archive = original, operators = '';
+if (start <= '20270107' && end >= '20270101') {
+  const candidate = join(dir, 'january.zip');
+  const repair = Bun.spawn(['python3', 'scripts/supplement-sfbay.py', original, candidate], { stdout: 'pipe', stderr: 'inherit' });
+  operators = (await new Response(repair.stdout).text()).trim();
+  if (await repair.exited !== 0) throw new Error('January calendar review failed');
+  if (operators) archive = candidate;
+  console.info('Operator timetables for Jan 1–7:', operators || 'none, using 511 directly');
+}
+// Validate the exact bytes used for compilation. Keep the 511 digest for renewal.
+const validatedHash = operators ? await digest(archive) : hash;
 await run(['java', '-Xmx12g', '-jar', jar, '-i', archive, '-o', report, '-t', '6', '-c', 'us', '-svu']);
 const reportFile = join(report, 'report.json');
 const { summary } = await Bun.file(reportFile).json();
@@ -42,14 +55,14 @@ for (const name of COMPILED_TABLES) {
   const entry = files.get(name);
   if (entry) await Bun.write(join(dir, 'tables', name), await new Response(zipEntryStream(bytes, entry)).arrayBuffer());
 }
-const today = serviceDateAtInstant(Date.now(), 'America/Los_Angeles');
 await run(['bun', 'scripts/build-transit-artifact.ts', build], {
   TRANSIT_COVERAGE: 'sfbay', TRANSIT_FEED: 'sf511', TRANSIT_SOURCE_ARCHIVE: archive,
-  TRANSIT_SOURCE_ARCHIVE_SHA256: hash, TRANSIT_SOURCE_RETRIEVED_AT: retrievedAt, TRANSIT_GTFS_DIRECTORY: join(dir, 'tables'),
+  TRANSIT_SOURCE_ARCHIVE_SHA256: validatedHash, TRANSIT_SOURCE_RETRIEVED_AT: retrievedAt, TRANSIT_GTFS_DIRECTORY: join(dir, 'tables'),
   TRANSIT_SOURCE_URL: 'https://api.511.org/transit/datafeeds', TRANSIT_VALIDATOR_REPORT: reportFile,
-  TRANSIT_VALIDATOR_SYSTEM_ERRORS: join(report, 'system_errors.json'), TRANSIT_WINDOW_START: shiftServiceDate(today, -1),
-  TRANSIT_WINDOW_END: shiftServiceDate(today, 12), TRANSIT_BAND_HOURS: '1', TRANSIT_AGENCY_GROUPS: '12',
-  TRANSIT_IGNORED_FIELDS: 'trips.txt:block_id', TRANSIT_MERGE_INTO: '', TRANSIT_DERIVED_FROM_SHA256: '',
-  TRANSIT_DERIVED_REASON: 'The official 511 archive has overlapping WestCAT block times. In-seat continuations are disabled and riders transfer at the same stop.',
+  TRANSIT_VALIDATOR_SYSTEM_ERRORS: join(report, 'system_errors.json'), TRANSIT_WINDOW_START: start,
+  TRANSIT_WINDOW_END: end, TRANSIT_BAND_HOURS: '1', TRANSIT_AGENCY_GROUPS: '12',
+  TRANSIT_IGNORED_FIELDS: 'trips.txt:block_id', TRANSIT_MERGE_INTO: '', TRANSIT_DERIVED_FROM_SHA256: operators ? hash : '', TRANSIT_CALENDAR_OPERATORS: operators,
+  TRANSIT_DERIVED_REASON: 'The official 511 archive has overlapping WestCAT block times. In-seat continuations are disabled and riders transfer at the same stop.' +
+    (operators ? ' Reviewed public operator timetables for Jan 1–7, 2027: ' + operators + '. See docs/january-service.md.' : ''),
 });
 await run(['bun', 'scripts/check-schedule-readiness.ts', build]);

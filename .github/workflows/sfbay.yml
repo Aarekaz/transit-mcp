@@ -32,6 +32,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check agency calendar rules
+        run: python3 -B tests/sfbay_supplement_test.py
       - name: Validate 511, stage the timetable and verify live trips
         run: |
           free -h

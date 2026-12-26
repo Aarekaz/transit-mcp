@@ -118,6 +118,8 @@ export interface ArtifactManifestV2 {
   shards: (ArtifactObject & { feedId: string; window: ServiceWindow; maxStopTimeSeconds: number; timeRange?: ShardTimeRange;
     /** Present when a band is split by agency: the only agencies whose trips it holds. */
     agencyRefs?: TransitRef[] })[];
+  /** Operators with dated service added from published timetables, independently of 511. */
+  calendarSupplement?: ServiceWindow & { operators: string[] };
   /** Validator evidence of a single-feed manifest. */
   validator?: ValidatorEvidence;
   /** Validator evidence per feed once a coverage composes several (see composeManifest). */
