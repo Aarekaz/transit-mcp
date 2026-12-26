@@ -41,6 +41,22 @@ function inventoryErrors(profile, checks) {
   return errors;
 }
 
+// The diagnostic Worker must pass the same inventory plus the completion
+// rounds that only run once the SDK fixture prerequisites succeed.
+export function scoreDiagnosticConformance(profile, checks) {
+  const requiredChecks = {};
+  for (const [scenario, entries] of Object.entries(profile.requiredChecks)) {
+    requiredChecks[scenario] = entries.map(entry => ({
+      ...entry,
+      statuses: entry.statuses.includes('INFO') ? ['INFO']
+        : profile.diagnosticWarnings.includes(entry.id) ? ['SUCCESS', 'WARNING'] : ['SUCCESS'],
+    }));
+    for (const id of profile.diagnosticFollowups[scenario] ?? []) requiredChecks[scenario].push({ id, statuses: ['SUCCESS'] });
+  }
+  const requiredInventoryErrors = inventoryErrors({ requiredChecks }, checks);
+  return { passed: requiredInventoryErrors.length === 0, requiredInventoryErrors };
+}
+
 export function scoreProductConformance(profile, checks, evidence) {
   const requiredInventoryErrors = inventoryErrors(profile, checks);
   checks = Array.isArray(checks) ? checks.filter(check => check && typeof check === 'object') : [];
@@ -134,11 +150,16 @@ export async function stop(processHandle) {
     };
     const waitForGroup = async () => {
       const deadline = Date.now() + 5000;
-      while (signalGroup(0)) {
+      while (true) {
+        try { if (!signalGroup(0)) return true; }
+        catch (error) {
+          // Darwin can briefly deny a probe while a terminated group is being
+          // reaped. Retry the probe only, never signal an unverified group.
+          if (process.platform !== 'darwin' || error.code !== 'EPERM' || Date.now() >= deadline) throw error;
+        }
         if (Date.now() >= deadline) return false;
         await delay(25);
       }
-      return true;
     };
     if (signalGroup('SIGTERM') && !await waitForGroup()) {
       signalGroup('SIGKILL');
@@ -167,6 +188,7 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
   // checkout's .dev.vars or .env files. No cron, remote bindings or routes.
   const config = {
     name: 'transit-mcp-local-conformance', main: join(root, 'src/index.ts'),
+    rules: [{ type: 'Text', globs: ['**/SKILL.md'], fallthrough: true }],
     compatibility_date: '2026-04-07', compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
     assets: { directory: join(root, 'public'), binding: 'ASSETS' },
     vars: { MCP_PUBLIC_ORIGIN: origin, MCP_ALLOWED_HOSTNAMES: '127.0.0.1,localhost',
@@ -178,6 +200,9 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
     ratelimits: [{ name: 'MCP_RATE_LIMITER', namespace_id: '1', simple: { limit: 100000, period: 60 } }],
   };
   await writeFile(join(directory, 'wrangler.json'), JSON.stringify(config), { mode: 0o600 });
+  await writeFile(join(directory, 'wrangler-diagnostics.json'), JSON.stringify({
+    ...config, main: join(root, 'tests/conformance/worker.ts'),
+  }), { mode: 0o600 });
   // Public test material, never a production credential; no upstream API keys.
   await writeFile(join(directory, '.dev.vars'), 'MCP_REQUEST_STATE_KEY=local-conformance-only-never-use-in-production\nWMATA_API_KEY=local-placeholder-not-a-provider-credential\n', { mode: 0o600 });
   const environment = { PATH: process.env.PATH ?? '', HOME: directory, TMPDIR: directory,
@@ -186,9 +211,10 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
     WRANGLER_LOAD_DEV_VARS_FROM_DOT_ENV: 'false', NO_COLOR: '1' };
   const workerLog = await open(join(directory, 'worker.log'), 'w', 0o600);
   const suiteLog = await open(join(directory, 'conformance.log'), 'w', 0o600);
+  const productLog = await open(join(directory, 'product-conformance.log'), 'w', 0o600);
   const requirementsLog = await open(join(directory, 'requirements.txt'), 'w', 0o600);
   const localLog = await open(join(directory, 'product-tests.log'), 'w', 0o600);
-  let worker, suite, interrupted = false;
+  let interrupted = false;
   const owned = [];
   const launch = (...args) => {
     const handle = start(...args); owned.push(handle);
@@ -199,9 +225,11 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
   };
   const interrupt = () => { interrupted = true; for (const handle of owned) void stop(handle).catch(() => {}); };
   process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
-  try {
-    worker = launch([join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', join(directory, 'wrangler.json'),
-      '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0', '--persist-to', join(directory, 'state')], directory, workerLog, environment);
+  const cli = join(referee, 'dist/index.js');
+  async function runReferee(configFile, prefix, log) {
+    if (interrupted) throw new Error('Interrupted');
+    const worker = launch([join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--config', join(directory, configFile),
+      '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0', '--persist-to', join(directory, `${prefix}state`)], directory, workerLog, environment);
     let ready = false;
     for (let attempt = 0; attempt < 120 && !interrupted; attempt++) {
       if (worker.child.exitCode !== null || worker.child.signalCode !== null) break;
@@ -213,17 +241,25 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
       await delay(250);
     }
     if (!ready || interrupted) throw new Error('Local Worker did not become ready');
-    const cli = join(referee, 'dist/index.js');
-    suite = launch([cli, 'list', '--requirements', revision], directory, requirementsLog, environment);
-    if (await suite.done !== 0 || interrupted) throw new Error('Frozen requirement listing failed');
-    suite = launch([cli, 'server', '--url', `${origin}/mcp`, '--requirements', revision, '--output-dir', join(directory, 'results')], directory, suiteLog, environment);
-    // The pinned referee scores the 37 frozen required server scenarios and
-    // reports its not_scored extensions/pending scenarios separately. No waiver.
+    const results = join(directory, `${prefix}results`);
+    const suite = launch([cli, 'server', '--url', `${origin}/mcp`, '--requirements', revision, '--output-dir', results], directory, log, environment);
     const timer = setTimeout(interrupt, 10 * 60 * 1000);
-    let officialExitCode;
-    try { officialExitCode = await suite.done; } finally { clearTimeout(timer); }
-    const summary = await summarizeConformance(join(directory, 'results'), requirements);
-    await writeFile(join(directory, 'summary.json'), JSON.stringify(summary, null, 2));
+    let code;
+    try { code = await suite.done; } finally { clearTimeout(timer); await stop(worker); }
+    const summary = await summarizeConformance(results, requirements);
+    await writeFile(join(directory, `${prefix}summary.json`), JSON.stringify(summary, null, 2));
+    return { code, summary, checks: await requiredChecks(results, requirements) };
+  }
+  try {
+    const listing = launch([cli, 'list', '--requirements', revision], directory, requirementsLog, environment);
+    if (await listing.done !== 0 || interrupted) throw new Error('Frozen requirement listing failed');
+    // Run the unmodified CLI against both builds. Stop each Worker before
+    // reusing the port and keep its local storage, logs and results separate.
+    const { code: officialExitCode, summary, checks } = await runReferee('wrangler-diagnostics.json', '', suiteLog);
+    const diagnostic = scoreDiagnosticConformance(profile, checks);
+    diagnostic.passed &&= summary.passed && officialExitCode === 0;
+    const { code: productExitCode, summary: productSummary, checks: productChecks } =
+      await runReferee('wrangler.json', 'product-', productLog);
     const files = [...new Set(Object.values(profile.evidence).map(item => item.file))];
     let localPassed = true;
     const evidence = [];
@@ -232,7 +268,7 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
       const selected = files.filter(file => file.startsWith('tests/workers/') === (kind === 'workers'));
       if (!selected.length) continue;
       const reportPath = join(directory, `product-${kind}.json`);
-      suite = launch([join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', join(root, config), ...selected,
+      const suite = launch([join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', join(root, config), ...selected,
         '--reporter=json', '--outputFile', reportPath], root, localLog, environment);
       const localTimer = setTimeout(interrupt, 180000);
       try { if (await suite.done !== 0) localPassed = false; } finally { clearTimeout(localTimer); }
@@ -242,30 +278,32 @@ export async function runConformance(root = resolve(fileURLToPath(new URL('..', 
         evidence.push({ file: relative(root, result.name).replaceAll('\\', '/'), title: assertion.title, status: assertion.status });
       }
     }
-    const product = scoreProductConformance(profile, await requiredChecks(join(directory, 'results'), requirements), evidence);
-    product.passed &&= localPassed && !interrupted && summary.required.missing === 0 && [0, 1].includes(officialExitCode);
-    const exitCode = product.passed ? 0 : 1;
+    const product = scoreProductConformance(profile, productChecks, evidence);
+    product.passed &&= localPassed && !interrupted && productSummary.required.missing === 0 && [0, 1].includes(productExitCode);
+    const exitCode = diagnostic.passed && product.passed ? 0 : 1;
     await writeFile(join(directory, 'product-profile.json'), JSON.stringify({ profile: profile.profile, ...product }, null, 2));
-    await writeFile(join(directory, 'run.json'), JSON.stringify({ revision, refereeVersion, exitCode, officialExitCode,
-      evidence: 'local Worker; no authoritative transit data; not production acceptance',
-      scoring: 'Product profile only: exact diagnostic fixture gaps require mapped real tests. Full official score remains unchanged. Unknown failures block. Optional extensions/pending are separate.' }, null, 2));
-    return { directory, exitCode, officialExitCode, summary, product };
+    await writeFile(join(directory, 'run.json'), JSON.stringify({ revision, refereeVersion, exitCode, officialExitCode, productExitCode, diagnostic,
+      evidence: 'Isolated local Workers with no authoritative transit data. Production acceptance is separate.',
+      scoring: 'Both gates must pass. The official diagnostic build must exit 0 with all required checks. Product catalog gaps require exact classifications and mapped passing tests. Optional and pending results are separate.' }, null, 2));
+    return { directory, exitCode, officialExitCode, productExitCode, summary, productSummary, diagnostic, product };
   } catch {
     throw new Error(`Local conformance failed; inspect private artifacts in ${directory}`);
   } finally {
     try { await Promise.all(owned.map(stop)); }
     finally {
       process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-      await Promise.all([workerLog.close(), suiteLog.close(), requirementsLog.close(), localLog.close()]);
+      await Promise.all([workerLog.close(), suiteLog.close(), productLog.close(), requirementsLog.close(), localLog.close()]);
     }
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runConformance().then(({ directory, exitCode, officialExitCode, summary, product }) => {
-    console.log(`Frozen MCP ${revision} product profile exit: ${exitCode}; full official suite exit: ${officialExitCode}. Evidence: ${directory}`);
-    console.log(JSON.stringify(summary, null, 2));
-    console.log(JSON.stringify({ productProfile: product }, null, 2));
+  runConformance().then(({ directory, exitCode, officialExitCode, productExitCode, summary, productSummary, diagnostic, product }) => {
+    console.log(`Frozen MCP ${revision} combined exit ${exitCode}. Local evidence in ${directory}`);
+    console.log(JSON.stringify({
+      diagnosticWorker: { officialExitCode, summary, inventory: diagnostic },
+      productWorker: { officialExitCode: productExitCode, summary: productSummary, productProfile: product },
+    }, null, 2));
     process.exitCode = exitCode;
   }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

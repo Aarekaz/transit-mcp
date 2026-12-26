@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.2.0] - 2026-12-26
+
 ### Added
+
+- Trip planning supports arrival deadlines, boarding buffers, shared-ride comparisons and compact rechecks. Transit Board can compare options and recheck the remaining trip. A rider can request one validated alternative from their confirmed origin or boarding platform.
+- The installable rider skill is available through MCP Skills. Hosts can discover the Server Card and skill through the AI Catalog and poll public change events. These experimental integrations require client support.
+- Published schedule dates appear in coverage discovery, server info and deep health. Journey checks now run twice per day with hourly retries after failures. Step-free routing excludes stairs and escalators, and rechecks retain the access requirement.
 
 - The docs page starts from a real exchange (a question, the call, the actual response with its fields explained, and the reply), gives each of the five main tools a parameter table, and has sections on using the results (statuses, names and refs, the real ambiguous-name and no-match responses, routeHints, rechecks, limits) and on what happens under the hood. Four diagrams, drawn from production data (`media/docs-diagrams/build.py`), show what one call reads and from where, one place against five on the real station positions, a real departure board's scheduled and predicted times, and how a new NYC subway timetable goes live.
 
@@ -41,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Agency errors in the original tools say what the caller can do; `get_bus_predictions` validates the 7-digit stop ID.
 
 ### Fixed
+
+- A temporary WMATA shuttle can end when all six permanent rail lines remain in service. A rejected refresh gets another chance on a later day near expiry. SF Bay status and rechecks now load only relevant operators from the regional timetable.
+- The MCP test server implements the prescribed diagnostic fixtures. The release checks the rider catalog separately. Only the rider server ships.
 
 - The NYC subway timetable is rebuilt at most every three hours. MTA republishes it about hourly, nearly always touching the next day or two, so it was rebuilt about hourly, at about 140 s of CPU each: some 70% of the Workers CPU, and most of the reason it ran past the plan's included 30 million CPU-ms a month. A change near now now waits until the published timetable is three hours old (changes further out still wait up to six). Trains added in the meantime still appear from the live feed, as trains the timetable doesn't have. While it waits, the check doesn't diff the archives either.
 

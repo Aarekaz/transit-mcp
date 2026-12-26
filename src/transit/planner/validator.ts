@@ -1,3 +1,4 @@
+import { readyAt } from './boarding';
 import { formatTripInstanceRef, parseTransitRef, type TransitRef } from '../core/refs';
 import { CLOCK_TOLERANCE_SECONDS, judgedAt, sameStaticVersion, staticVersion } from '../gtfs/realtime/snapshot-store';
 import type { ScheduleShard, ScheduleStop, ScheduleTrip } from '../gtfs/static/schema';
@@ -58,6 +59,8 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
   const legFailures = new Map<number, Set<string>>();
   const transferFailures: ValidationResult['transferFailures'] = [];
   let currentLeg: number | undefined;
+  let arrivalTime: string | undefined, allRemainingLive = true;
+  const remainingBoardings: NonNullable<ValidationResult['remainingBoardings']> = [];
   const reject = (reason: string, index = currentLeg) => {
     reasons.add(reason);
     if (index !== undefined) { const failures = legFailures.get(index) ?? new Set<string>(); failures.add(reason); legFailures.set(index, failures); }
@@ -108,8 +111,11 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
     let previousTime = requested, walked = 0, changes = -1, realtime = true;
     // A recheck asks whether the journey still works now: rides at their current times, walks
     // as long as planned, each change still made. Times moving is news, not a broken journey.
-    const live = source.recheck && fresh;
-    let currentTime = requested;
+    const progress = source.recheck ? source.progress : undefined;
+    const firstRemaining = progress && progress.stage !== 'not_started' ? progress.legIndex : 0;
+    if (progress && progress.stage !== 'not_started' && itinerary.legs[firstRemaining]?.kind !== 'transit') reject('INVALID_PROGRESS');
+    const buffer = itinerary.boardingBufferSeconds ?? 0;
+    let currentTime = source.recheck ? Math.max(requested, now * 1000) : requested;
     let previousRide: CheckedRide | undefined;
     const checked: CheckedRide[] = [];
     for (let index = 0; index < itinerary.legs.length; index++) {
@@ -124,7 +130,9 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
       previousTime = arrive;
       if (previous && !endpointEqual(previous.to, leg.from) && !(leg.kind === 'transit' && leg.continuation)) rejectTransfer('DISCONNECTED_LEGS', index - 1, index);
       if (!validEndpoint(leg.from) || !validEndpoint(leg.to)) reject('ENDPOINT');
-      if (live && leg.kind === 'walk') currentTime = Math.max(depart, currentTime) + (arrive - depart);
+      const completed = index < firstRemaining;
+      const aboard = progress?.stage === 'on_board' && index === firstRemaining;
+      if (!completed && leg.kind === 'walk') currentTime = (previousRide ? currentTime : Math.max(depart, currentTime)) + (arrive - depart);
       if (leg.kind === 'walk') {
         if (!Number.isFinite(leg.distanceMetres) || leg.distanceMetres < 0) { reject('WALK_DISTANCE'); continue; }
         walked += leg.distanceMetres;
@@ -134,6 +142,7 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
             (path.fromStopRef === leg.from && path.toStopRef === leg.to || path.bidirectional && path.toStopRef === leg.from && path.fromStopRef === leg.to));
           if (paths.length !== 1) { reject('PATHWAY'); continue; }
           const path = paths[0]!;
+          if (!completed && source.stepFree && (path.mode === 2 || path.mode === 4 || path.stairCount)) reject('STEP_FREE');
           expectedDistance = Math.ceil(path.lengthMetres ?? expectedDistance);
           expectedSeconds = path.traversalSeconds ?? Math.ceil(expectedDistance / 1.25);
           if (leg.estimated !== (path.traversalSeconds === null)) reject('WALK_ESTIMATE');
@@ -175,11 +184,11 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
       const origin = serviceDayOrigin(leg.serviceDate, shard.agencyTimezones[route.agencyRef]!), shift = seconds - first;
       const scheduledDeparture = origin + (boarding.departureSeconds + shift) * 1000, scheduledArrival = origin + (alighting.arrivalSeconds + shift) * 1000;
       if (parseInstant(leg.scheduledDepartureTime) !== scheduledDeparture || parseInstant(leg.scheduledArrivalTime) !== scheduledArrival) reject('SCHEDULED_TIME');
-      const tripRows = rows.filter(row => row.tripInstanceRef === identity);
+      const tripRows = completed ? [] : rows.filter(row => row.tripInstanceRef === identity);
       if (tripRows.some(row => row.status === 'canceled' || row.scheduleRelationship === 'CANCELED')) reject('TRIP_CANCELED');
       if (new Set(tripRows.map(row => row.stopSequence)).size !== tripRows.length) reject('REALTIME_AMBIGUOUS');
       const boardUpdate = tripRows.find(row => row.stopSequence === boarding.sequence), alightUpdate = tripRows.find(row => row.stopSequence === alighting.sequence);
-      if ([boardUpdate, alightUpdate].some(row => row?.status === 'skipped' || row?.stopScheduleRelationship === 'SKIPPED')) reject('STOP_SKIPPED');
+      if ([aboard ? undefined : boardUpdate, alightUpdate].some(row => row?.status === 'skipped' || row?.stopScheduleRelationship === 'SKIPPED')) reject('STOP_SKIPPED');
       for (const row of tripRows) {
         const call = trip.stopTimes.find(call => call.sequence === row.stopSequence);
         if (!call || row.stopId !== parseTransitRef(call.stopRef)?.id || row.tripId && row.tripId !== trip.providerId || row.serviceDate && row.serviceDate !== leg.serviceDate || row.routeId && row.routeId !== route.providerId) reject('REALTIME_IDENTITY');
@@ -189,15 +198,18 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
       const departurePrediction = boardUpdate?.status === 'realtime' ? boardUpdate.departureTimeSeconds : undefined;
       const arrivalPrediction = alightUpdate?.status === 'realtime' ? alightUpdate.arrivalTimeSeconds : undefined;
       const predicted = departurePrediction !== undefined || arrivalPrediction !== undefined;
+      if (!completed) allRemainingLive &&= aboard ? arrivalPrediction !== undefined : predicted;
       let leaves = depart, arrives = arrive;
-      if (source.recheck && leg.status === 'realtime' && !fresh) {
+      if (completed) {
+        // Keep the structural and service-day checks. Observations about past stops
+        // cannot invalidate the remaining journey.
+      } else if (source.recheck && leg.status === 'realtime' && !fresh) {
         for (const reason of source.realtimeReasons?.length ? source.realtimeReasons : ['REALTIME_UNAVAILABLE']) reject(reason);
-      } else if (live) {
+      } else if (source.recheck && fresh) {
         // As issued: a realtime leg names an observation no newer than this one.
         if (leg.status === 'realtime' ? !(Number.isFinite(leg.realtimeTimestampSeconds) && leg.realtimeTimestampSeconds! > 0 && leg.realtimeTimestampSeconds! <= (source.realtimeNewestSeconds ?? stamp!)) : leg.realtimeTimestampSeconds !== undefined) reject('REALTIME_PROVENANCE');
         leaves = departurePrediction === undefined ? scheduledDeparture : departurePrediction * 1000;
-        if (leaves < currentTime) { if (previous) rejectTransfer('MISSED_CONNECTION', index - 1, index); else reject('MISSED_CONNECTION'); }
-        currentTime = arrives = arrivalPrediction === undefined ? scheduledArrival : arrivalPrediction * 1000;
+        arrives = arrivalPrediction === undefined ? scheduledArrival : arrivalPrediction * 1000;
       } else {
         if (depart !== (departurePrediction === undefined ? scheduledDeparture : departurePrediction * 1000) || arrive !== (arrivalPrediction === undefined ? scheduledArrival : arrivalPrediction * 1000)) reject('ADJUSTED_TIME');
         if (leg.status !== (predicted ? 'realtime' : 'scheduled_only') || (predicted ? leg.realtimeTimestampSeconds !== stamp : leg.realtimeTimestampSeconds !== undefined)) reject('REALTIME_PROVENANCE');
@@ -215,6 +227,7 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
         }
       }
       const thisRide = { index, leg, trip, shard, board, alight, arrives };
+      let minimum = 0;
       if (previousRide) {
         const prior = previousRide, matchesStop = (ref: TransitRef | undefined, actual: TransitRef) => !ref || ref === actual || ref === stop(actual)?.parentStationRef;
         const applicable = source.shards.flatMap(s => s.transfers).filter(rule => matchesStop(rule.fromStopRef, prior.leg.to) && matchesStop(rule.toStopRef, leg.from) &&
@@ -228,7 +241,8 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
         }
         const rules = buckets.get([...buckets.keys()].sort((a, b) => b - a)[0]!) ?? [];
         if (rules.some(rule => rule.transferType === 3)) rejectTransfer('TRANSFER_FORBIDDEN', prior.index, index);
-        if (rules.some(rule => leaves - prior.arrives < (rule.minTransferSeconds ?? 0) * 1000)) rejectTransfer('TRANSFER_MINIMUM', prior.index, index);
+        minimum = Math.max(0, ...rules.map(rule => rule.minTransferSeconds ?? 0));
+        if (minimum > 0 && !aboard && leaves - prior.arrives < minimum * 1000) rejectTransfer('TRANSFER_MINIMUM', prior.index, index);
         const terminal = prior.alight === prior.trip.stopTimes.length - 1 && board === 0 && previous?.kind === 'transit';
         const linked = rules.some(rule => rule.transferType === 4);
         let sameBlock = trip.blockId !== '' && trip.blockId === prior.trip.blockId && shard.feedId === prior.shard.feedId && leg.serviceDate === prior.leg.serviceDate && prior.leg.to === leg.from;
@@ -272,12 +286,31 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
         const continuation = terminal && !rules.some(rule => rule.transferType === 5) && (linked || sameBlock);
         if (leg.continuation !== continuation) rejectTransfer('CONTINUATION', prior.index, index);
       } else if (leg.continuation) reject('CONTINUATION');
+      if (!completed) {
+        if (aboard) {
+          if (arrives < now * 1000) reject('PROGRESS_UNCERTAIN');
+        } else {
+          const ready = readyAt(currentTime, previousRide?.arrives, minimum, leg.continuation ? 0 : buffer);
+          // With no confirmed progress the rider might already be aboard.
+          // Return the updated margin so the host can ask before declaring a miss.
+          const positionUnknown = source.recheck && !progress && !previousRide;
+          if (!positionUnknown && leaves < ready && !(minimum > 0 && previousRide && leaves - previousRide.arrives < minimum * 1000)) {
+            if (previous) rejectTransfer('MISSED_CONNECTION', index - 1, index);
+            else reject('MISSED_CONNECTION');
+          }
+          if (source.recheck && !leg.continuation) remainingBoardings.push({ legIndex: index,
+            departureTime: new Date(leaves).toISOString(), marginSeconds: Math.floor((leaves - ready) / 1000) });
+        }
+        currentTime = arrives;
+      }
       if (!leg.continuation) changes++;
       if (boarding.pickupType !== 0 && !leg.continuation) reject('PICKUP');
-      if (source.stepFree && (trip.wheelchairAccessible === 2 || !leg.continuation && !source.stepFree.usableStopRefs.has(leg.from) || !source.stepFree.usableStopRefs.has(leg.to))) reject('STEP_FREE');
+      if (!completed && source.stepFree && (trip.wheelchairAccessible === 2 || !aboard && !leg.continuation && !source.stepFree.usableStopRefs.has(leg.from) || !source.stepFree.usableStopRefs.has(leg.to))) reject('STEP_FREE');
       checked.push(thisRide); previousRide = thisRide;
     }
     currentLeg = undefined;
+    if (itinerary.arriveBy && currentTime > parseInstant(itinerary.arriveBy)) reject('DEADLINE_MISSED');
+    if (source.recheck) arrivalTime = new Date(currentTime).toISOString();
     checked.forEach((ride, index) => {
       if (ride.trip.stopTimes[ride.alight]!.dropOffType !== 0 && !checked[index + 1]?.leg.continuation) reject('DROPOFF', ride.index);
     });
@@ -290,5 +323,5 @@ export async function validateItinerary(itinerary: Itinerary, source: Validation
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     reject('MALFORMED_ITINERARY');
   }
-  return { valid: reasons.size === 0, reasons: [...reasons], legFailures: [...legFailures].map(([index, failures]) => ({ index, reasons: [...failures] })), transferFailures };
+  return { valid: reasons.size === 0, ...(arrivalTime ? { arrivalTime, remainingBoardings, realtime: allRemainingLive && !reasons.has('TRIP_NOT_FOUND') } : {}), reasons: [...reasons], legFailures: [...legFailures].map(([index, failures]) => ({ index, reasons: [...failures] })), transferFailures };
 }

@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMetroMcpServer } from '../../src/mcp/server';
 import { itinerarySchema } from '../../src/mcp/tools/global/plan';
 import { parseTransitRef } from '../../src/transit/core/refs';
+import { partitionSchedule } from '../../src/transit/gtfs/static/partition';
+import { StaticArtifactStore } from '../../src/transit/gtfs/realtime/snapshot-store';
 import { compactCoverage } from '../../src/transit/planner/compactor';
 import { compactPrefix } from '../../src/transit/planner/network-plan';
 import { validateItinerary } from '../../src/transit/planner/validator';
 import { createMockEnv } from '../setup';
 import { modernMcpRequest, readMcpResponse } from '../helpers/mcp-request';
 import { memoryStorage } from '../helpers/realtime-fixture';
-import { corpus, sfBayCorpusFixture, type CorpusScenario } from '../helpers/sfbay-corpus';
+import { corpus, corpusRef, sfBayCorpusFixture, type CorpusScenario } from '../helpers/sfbay-corpus';
 import type { Env } from '../../src/types';
 
 async function call(env: Env, name: string, args: Record<string, unknown>) {
@@ -100,4 +102,40 @@ describe('network planner through plan_trip', () => {
     expect(await compactCoverage(fixture.bucket, 'sfbay', now + 3 * 3600_000)).toMatchObject({ built: 0, deleted: 1 });
     expect((await fixture.bucket.list({ prefix: compactPrefix('sfbay') })).objects).toHaveLength(2);
   });
+});
+
+it('finds a deadline journey in the compact network and rechecks the same dated rides from a smaller response', async () => {
+  const fixture = await sfBayCorpusFixture('scheduled', memoryStorage().bucket, corpus.files, true);
+  await compactCoverage(fixture.bucket, 'sfbay', Date.parse(corpus.now));
+  const env = networkEnv(fixture);
+  const args = { coverage: 'sfbay', origin: { query: 'Pier 39' }, destination: { query: 'SFO' }, arriveBy: '2026-10-19T09:45:00-07:00', maxWalkMetres: 100 };
+  const full = (await call(env, 'plan_trip', args)).structuredContent;
+  const compact = (await call(env, 'plan_trip', { ...args, detail: 'compact' })).structuredContent;
+  expect(full.ranking).toBe('latest_found_in_window');
+  expect(compact.options[0].steps).toEqual(full.itineraries[0].steps);
+  expect(compact.options[0].boardings).toEqual(full.itineraries[0].boardings);
+  const check = (await call(env, 'get_service_status', { recheckRef: compact.options[0].recheckRef, progress: { stage: 'not_started' } })).structuredContent;
+  expect(check.recheck).toMatchObject({ outcome: 'valid', basis: 'scheduled_only', arrivalTime: args.arriveBy });
+  const bytes = (data: unknown) => new TextEncoder().encode(JSON.stringify(data)).byteLength;
+  console.info('Synthetic Pier 39 to SFO, structured bytes', { full: bytes(full), compact: bytes(compact), ref: bytes(compact.options[0].recheckRef) });
+  expect(bytes(compact)).toBeLessThan(bytes(full));
+});
+
+it('checks a Bay Area ride and its line without loading unrelated operators over the schedule budget', async () => {
+  const fixture = await sfBayCorpusFixture();
+  const { manifest, objects } = await partitionSchedule(fixture.compiled, 3600, { agencyGroups: 4 });
+  for (const { key, bytes } of objects) await fixture.bucket.put(key, bytes);
+  const store = new StaticArtifactStore(fixture.bucket);
+  await store.publish(manifest);
+  await compactCoverage(fixture.bucket, 'sfbay', Date.parse(corpus.now));
+  const env = networkEnv(fixture);
+  const plan = (await call(env, 'plan_trip', { coverage: 'sfbay', origin: { query: 'San Francisco Caltrain' },
+    destination: { query: 'Palo Alto Caltrain' }, maxWalkMetres: 100 })).structuredContent;
+  const itinerary = itinerarySchema.parse(plan.itineraries[0]);
+  const extra = { ...manifest.shards[0]!, key: 'unrelated.bin', byteLength: 65 * 1024 * 1024, agencyRefs: [corpusRef('agency', 'syn_samtrans')] };
+  const version = await store.publish({ ...manifest, shards: [...manifest.shards, extra] });
+  const check = await call(env, 'get_service_status', { itinerary: { ...itinerary, artifactVersion: version.artifactVersion } });
+  expect(check.structuredContent.journeyValid).toBe(true);
+  const line = await call(env, 'get_service_status', { ref: corpusRef('route', 'syn_bart_air_route') });
+  expect(line.structuredContent.reasons).not.toContain('COVERAGE_UNAVAILABLE');
 });

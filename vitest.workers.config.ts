@@ -1,8 +1,9 @@
+import { skillMarkdown } from './tests/helpers/skill-markdown.js';
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [cloudflareTest({
+  plugins: [skillMarkdown, cloudflareTest({
     main: './src/index.ts',
     // Conformance supplies its fresh local-only config. In particular, do not
     // resolve the checkout config (and adjacent .dev.vars) for mapped evidence.

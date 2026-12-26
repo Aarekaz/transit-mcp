@@ -10,7 +10,7 @@ import { getCoverageMode } from '../../../regions/manifest';
 import { formatEntityRef, parseTransitRef, type TransitRef } from '../../../transit/core/refs';
 import { BACKBONE_MODES } from '../../../transit/gtfs/static/partition';
 import { VERIFICATION_REASONS, type SourceStatus, type VerificationReason } from '../../../transit/core/results';
-import { CLOCK_TOLERANCE_SECONDS, StaticArtifactStore, judgedAt, readBoundedObject, sameStaticVersion, type StaticVersion } from '../../../transit/gtfs/realtime/snapshot-store';
+import { CLOCK_TOLERANCE_SECONDS, artifactStore, judgedAt, readBoundedObject, sameStaticVersion, type StaticVersion } from '../../../transit/gtfs/realtime/snapshot-store';
 import { credential, getRealtimeSources, publishedKinds, sourceFeedIds, type RealtimeSource } from '../../../transit/gtfs/realtime/sources';
 import type { CoverageCapability } from '../../../transit/core/coverage';
 import { decodeDiscoveryIndex, decodePlacesIndex, decodeScheduleShard, sha256 } from '../../../transit/gtfs/static/shards';
@@ -31,7 +31,7 @@ const COVERAGE_IDS = getCoverages().map(coverage => coverage.id);
 const COVERAGE_NAMES = [...new Set(getCoverages().flatMap(coverage => [coverage.id, ...coverage.aliases]))] as [string, ...string[]];
 export const coverageSchema = z.enum(COVERAGE_NAMES, { error: () => `Use one of: ${COVERAGE_IDS.join(', ')}` })
   .transform(name => getCoverage(name)?.id ?? name)
-  .describe(`Region: ${getCoverages().map(coverage => `${coverage.id} (${coverage.displayName})`).join(', ')}. Region names such as SF or Washington DC also work. Pick the region the place is in; where optional, leave it out only if the place could be in several.`);
+  .describe(`Region: ${getCoverages().map(coverage => coverage.id).join(', ')}. Include with names.`);
 export const instantSchema = z.iso.datetime({ offset: true });
 export const coordinatesSchema = z.strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 export const endpointSchema = z.union([z.strictObject({ ref: boundedText }), z.strictObject({ query: boundedText }), coordinatesSchema]);
@@ -69,7 +69,7 @@ export function errorResult(error: TransitToolError) {
     : error.hint ?? messages[error.code];
   return { ...completeResult(errorSchema.parse({ code: error.code, message: `${error.code}: ${message}`, candidates: error.candidates })), isError: true as const };
 }
-/** Global tools never ask the user for input, so request state sent to one is not its own. */
+/** Reject request state on calls that did not request input. */
 export function checkState(handler: ServerContext): void {
   if (handler.mcpReq.requestState<MetroRequestState>()) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Transit selection state does not match this request');
 }
@@ -105,16 +105,6 @@ export async function guarded<T>(handler: ServerContext, operation: () => Promis
 export interface TransitData {
   coverage: CoverageManifest; manifest: ArtifactManifestV2; version: StaticVersion; indexes: FeedIndex[];
   readObject: (key: string) => Promise<Uint8Array>;
-}
-/** One store per bucket and coverage keeps the resident manifest across requests; the
- * pointer is still read every time, so a new version is seen immediately. */
-const artifactStores = new WeakMap<R2Bucket, Map<string, StaticArtifactStore>>();
-function artifactStore(bucket: R2Bucket, coverageId: string): StaticArtifactStore {
-  let stores = artifactStores.get(bucket);
-  if (!stores) { stores = new Map(); artifactStores.set(bucket, stores); }
-  let store = stores.get(coverageId);
-  if (!store) { store = new StaticArtifactStore(bucket, coverageId); stores.set(coverageId, store); }
-  return store;
 }
 /** Verified, content-addressed discovery indexes per bound bucket (one store never vouches for another). */
 const discoveryCaches = new WeakMap<R2Bucket, Map<string, FeedIndex>>();
@@ -693,6 +683,19 @@ export function journeyAgencies(data: TransitData, endpoints: readonly (TransitR
   }
   return [...agencies].sort();
 }
+// A regional timetable can exceed the Worker budget in a single day. Resolve
+// operators from authoritative routes. Keep whole trips for feeds whose block
+// continuations may depend on another line in the same timetable.
+export function scheduleForRoutes(data: TransitData, refs: string[]) {
+  if (!refs.length || !data.manifest.shards.some(shard => shard.agencyRefs)) return {};
+  const routes = new Set(refs.map(asTransitRef));
+  const known = data.indexes.flatMap(index => index.routes).filter(route => routes.has(route.ref));
+  if (known.length !== routes.size) return {};
+  const agencyRefs = [...new Set(known.map(route => route.agencyRef))];
+  const noBlocks = data.manifest.sources.every(source => source.derivedFrom?.ignoredFields?.includes('trips.txt:block_id'));
+  return { agencyRefs, ...(noBlocks ? { decodeRoutes: routes } : {}), readConcurrency: 4 };
+}
+
 /** Agencies to decode for a station board: the caller's filter, narrowed for agency-split
  * schedules to the agencies whose routes serve these stops. */
 export function stationAgencies(data: TransitData, stopRefs: ReadonlySet<string>, requested?: readonly string[]): TransitRef[] | undefined {

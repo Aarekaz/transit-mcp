@@ -14,7 +14,7 @@ const STOP_STATUS = { STOPPED_AT: 'stopped_at', INCOMING_AT: 'incoming_at', IN_T
 export function registerVehicleStatusTool(server: McpServer, context: MetroMcpContext): void {
   server.registerTool('get_vehicle_status', {
     title: 'Where trains are now',
-    description: 'Where observed trains are right now. Pass a route ref to list its trains, a dated trip ref (from get_departures or a plan_trip leg) to find that train, or a station (stopRef, or a name with coverage) to see trains stopped at or heading to it; a station covers its whole complex. Each train reports the stop it is at or heading to (stopStatus), the stop it last served, and its destination. Coordinates are the vehicle\'s own when the agency sends them (DC); otherwise a stopped train is placed at its station and a moving one has none. Never pass a bare train number: use find_transit.',
+    description: 'Locate a vehicle using its dated tripInstanceRef as ref. A route or station ref lists observed vehicles there. For bare train numbers use find_transit. Positions can be stop-based. Never infer rider progress.',
     annotations: readOnlyLive('Where trains are now'),
     inputSchema: z.strictObject({
       ref: boundedText.optional().describe('Route, dated trip or stop/station reference. Give this or stop.'),

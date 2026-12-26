@@ -174,6 +174,9 @@ describe('NYC subway through the global tools with every MTA feed', () => {
 
     // 14 St's only ADA elevator is out: no step-free journey can end there, and status says why.
     const down = await nyc(nycDocuments(nowSeconds(), nyctEquipmentDocuments([nyctOutage('EL132A'), nyctOutage('ES127C')])));
+    expect(plan.itineraries[0].accessibility).toBe('step_free');
+    const checked = (await callTool(down.env, 'get_service_status', { itinerary: plan.itineraries[0], progress: { stage: 'not_started' } })).structuredContent;
+    expect(checked).toMatchObject({ journeyValid: false, recheck: { outcome: 'invalid', reasons: expect.arrayContaining(['STEP_FREE']) } });
     expect((await stepFree(down, '132')).structuredContent).toMatchObject({ status: 'unavailable', reasons: ['ENDPOINT_NOT_STEP_FREE'] });
     const status = (await callTool(down.env, 'get_service_status', { ref: down.ref('stop', '132S') })).structuredContent;
     expect(status.equipment).toMatchObject({ status: 'current', count: 1, blockingStepFreeCount: 1, outages: [{ equipmentId: 'EL132A', kind: 'elevator', accessiblePath: true, hasBackup: false,

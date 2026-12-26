@@ -37,7 +37,7 @@ const legalPages = [
   {
     slug: 'privacy',
     title: /privacy/i,
-    lastUpdated: { datetime: '2026-10-20', text: 'October 20, 2026' },
+    lastUpdated: { datetime: '2026-12-26', text: 'December 26, 2026' },
   },
   {
     slug: 'terms',

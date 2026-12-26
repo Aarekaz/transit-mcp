@@ -52,7 +52,8 @@ const reportJson = await Bun.file(reportPath).text();
 const feedAllowlist = Bun.file(join(import.meta.dir, '..', 'data', `${coverage.id}-${feedId}-validator-allowlist.json`));
 const allowlist = await (await feedAllowlist.exists() ? feedAllowlist : Bun.file(join(import.meta.dir, '..', 'data', `${coverage.id}-validator-allowlist.json`))).json();
 // An accepted ERROR must concern only inputs this exact build never reads.
-const validator = await validateMobilityDataReport(reportJson, allowlist, coverage.id, new Date().toISOString().slice(0, 10), unusedInputs(archiveFiles, ignoredFields));
+const validator = await validateMobilityDataReport(reportJson, allowlist, coverage.id, new Date().toISOString().slice(0, 10),
+  unusedInputs(archiveFiles, ignoredFields), files['agency.txt']);
 const systemErrors = await validateMobilityDataSystemErrors(await Bun.file(systemErrorsPath).text());
 const compiled = await compileSchedule({ coverage, feedId, files, window,
   source: { url: required('TRANSIT_SOURCE_URL'), retrievedAt: required('TRANSIT_SOURCE_RETRIEVED_AT') }, ...(ignoredFields.length ? { ignoredFields } : {}) });
@@ -90,7 +91,7 @@ const manifest = composeManifest(base, partitioned.manifest);
 // Carry the other feeds' immutable objects; their keys are content-addressed.
 const walk = async (path: string): Promise<string[]> => (await stat(path)).isDirectory()
   ? (await Promise.all((await readdir(path)).map(name => walk(join(path, name))))).flat() : [path];
-const kept = new Set([...manifest.shards, ...manifest.discoveries].map(object => object.key));
+const kept = new Set([...manifest.shards, ...manifest.discoveries, ...(manifest.places ?? [])].map(object => object.key));
 const carried = mergeInto ? (await walk(join(mergeInto, 'artifacts'))).map(path => path.slice(mergeInto.length + 1)).filter(key => kept.has(key)) : [];
 const manifestBytes = new TextEncoder().encode(`${canonicalJson(manifest)}\n`);
 const artifactVersion = await sha256(manifestBytes);

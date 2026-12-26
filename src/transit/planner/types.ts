@@ -13,7 +13,7 @@ export interface TransitLeg {
   boardSequence: number; alightSequence: number; scheduleVersion: string;
   scheduledDepartureTime: string; scheduledArrivalTime: string;
   departureTime: string; arrivalTime: string; status: 'realtime' | 'scheduled_only';
-  realtimeTimestampSeconds?: number; continuation: boolean;
+  realtimeTimestampSeconds?: number; continuation: boolean; minimumTransferSeconds?: number;
 }
 export interface WalkLeg {
   kind: 'walk'; from: JourneyEndpoint; to: JourneyEndpoint;
@@ -23,6 +23,7 @@ export interface WalkLeg {
 export type ItineraryLeg = TransitLeg | WalkLeg;
 export interface Itinerary {
   coverageId: string; artifactVersion: string; origin: JourneyEndpoint; destination: JourneyEndpoint;
+  arriveBy?: string; boardingBufferSeconds?: number;
   departAt: string; windowSeconds: number; maxWalkMetres: number; maxTransfers: number;
   departureTime: string; arrivalTime: string; walkingMetres: number; transfers: number;
   status: 'realtime' | 'scheduled_only'; legs: ItineraryLeg[];
@@ -37,6 +38,7 @@ export interface ValidationSource {
   realtimeMaxAgeSeconds?: number;
   /** Rechecks judge a journey on current predictions. */
   recheck?: boolean;
+  progress?: { stage: 'not_started' } | { stage: 'on_board' | 'at_stop'; legIndex: number };
   /** The newest feed in a combined snapshot: a leg's observation may be as new as its own feed. */
   realtimeNewestSeconds?: number;
   realtimeReasons?: VerificationReason[];
@@ -57,6 +59,7 @@ export interface JourneyQuery extends Omit<ValidationSource, 'shards'> {
   originStops?: readonly TransitRef[]; destinationStops?: readonly TransitRef[];
   /** Exact journeys must arrive inside this horizon (default two hours, max seven days). */
   windowSeconds?: number;
+  arriveBy?: string; boardingBufferSeconds?: number;
   /** Total walking budget, capped at 800 metres; straight-line estimates are explicitly unverified. */
   maxWalkMetres?: number;
   /** Vehicle changes, default three, maximum four. In-seat continuation does not consume one. */
@@ -73,6 +76,9 @@ export interface JourneyQuery extends Omit<ValidationSource, 'shards'> {
 }
 export interface ValidationResult {
   valid: boolean;
+  arrivalTime?: string;
+  realtime?: boolean;
+  remainingBoardings?: { legIndex: number; departureTime: string; marginSeconds: number }[];
   reasons: string[];
   legFailures: { index: number; reasons: string[] }[];
   transferFailures: { fromLegIndex: number; toLegIndex: number; reasons: string[] }[];

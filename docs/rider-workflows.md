@@ -1,0 +1,80 @@
+# Can I still make this trip?
+
+## Goal and constraints
+
+A rider should be able to ask for a trip, see the weakest connection, and check it again from where they actually are. The host handles language, rider choices and notifications. Transit MCP reads public transit data, validates the itinerary and reports the evidence. The server stays anonymous, read-only and stateless. It runs no language model.
+
+The December 26 release includes the rider tools, skills, discovery, events, schedule recovery and production checks. The release gate requires the pinned official scenarios on an isolated fixture build and independent checks of the production catalog. Verify all three regions, real journeys and the published skill on the public host. Preserve the 18 rider tools and never serve diagnostic resources or sampling exercises to riders.
+
+## Calls a host can make
+
+1. Start with the five global tools. Use `plan_trip` directly for a journey. Use `get_departures` with `toStop` for a direct ride, `find_transit` for unresolved entities or readiness, `get_service_status` for disruptions and rechecks, and `get_vehicle_status` for observed vehicles. A host with [tool search](https://developers.openai.com/api/docs/guides/tools-tool-search) can defer the 13 compatibility definitions. They remain available for station lookups, including during some timetable failures.
+2. For a deadline, supply `arriveBy` with an offset in place of `departAt`. The planner searches the preceding window, starting no earlier than now. It retains later departures during the forward search, then independently validates the options. A requested buffer applies once per boarding after the greater of movement time and the transfer minimum. In-seat continuations incur no new boarding. Agency time, dated ride identity and the original constraints travel with the result.
+3. Compare `leaveBy`, `boardings[].marginSeconds`, `walkVerified` and `sharedWith`. The last field uses one-based option numbers. A shared vehicle is a common failure point. Explain unverified walks. A platform and equipment check cannot prove a continuous accessible path. If `outcome` is `choose_place`, resolve the labeled readings first. Only `nextAction: "retry_with_routes"` calls for one guided retry.
+4. The full result remains the default. In compact mode, read `options` and send the selected `recheckRef` unchanged. If an option cannot be encoded within the limit, use the full `itineraries` fallback. Treat both as private. The reference uses authenticated encryption, a purpose-specific derived key, a random nonce and a bounded compressed payload. It expires an hour after the validation window. Key rotation invalidates outstanding references. No journey store is required.
+5. Pass rider-confirmed progress. Use `not_started` at the origin, `at_stop` on the boarding platform, or `on_board`. For the latter two, copy the zero-based transit `legIndex` from the relevant boarding. A skipped boarding behind an onboard rider is ignored. The next alighting, remaining transfers, access and deadline still matter. Without progress, a past leave time triggers a request for confirmation. `recheck.basis` identifies ride evidence independently of alert freshness.
+6. On failure, `recover: true` attempts one constrained search from a confirmed origin or platform. The optional alternative is separate from the original result. After a transfer, its boundary must validate against the preceding trip. If a rider is still aboard, confirm where they get off before rerouting. A compatible host can request the missing stage in one signed form round. Declining stops recovery.
+
+These synthetic requests show the argument shapes. Use the rider's actual date, time zone, origin and destination.
+
+```json
+{
+  "coverage": "nyc",
+  "origin": { "query": "Penn Station" },
+  "destination": { "query": "Grand Central" },
+  "arriveBy": "2027-01-12T09:00:00-05:00",
+  "accessibility": "step_free",
+  "boardingBufferSeconds": 60,
+  "detail": "compact"
+}
+```
+
+```json
+{
+  "recheckRef": "<copy the selected option's reference>",
+  "progress": { "stage": "not_started" },
+  "recover": true
+}
+```
+
+## Host integrations
+
+| Surface | How to use it | Limit |
+| --- | --- | --- |
+| [Skills](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills) | Read `skills/list`, `skills/get`, then `resources/read` at `skill://transit-mcp/SKILL.md`. The HTTP copy and the [installable file](../skills/transit-mcp/SKILL.md) have identical bytes. | Experimental host support. Check the manifest digest and apply the host's trust policy. |
+| [Events](https://modelcontextprotocol.io/extensions/events/overview) | Poll `transit.service_changed` with `coverage` and optionally `routeRef`. Read status initially and after a change or `truncated: true`. Keep the cursor in the host. Deduplicate by event ID. | The server suggests a two-minute poll interval. Cursors expire after 30 minutes. The host cancels by stopping polling. Intervening changes that revert can be missed. This service never texts the rider. |
+| [Server Card](https://github.com/modelcontextprotocol/ext-server-card) | Read `/.well-known/ai-catalog.json`, then `/server-card.json` and `/skills/transit-mcp/SKILL.md`. | Experimental discovery documents use configured public URLs. Ordinary Streamable HTTP clients can still connect directly. |
+| [MCP Apps](https://apps.extensions.modelcontextprotocol.io/api/documents/Patterns.html) | Compare options in Transit Board, confirm progress and recheck through the host. | The plain JSON and text paths remain usable without an app. |
+| Operations | Follow the [schedule readiness guide](schedule-readiness.md) for feed horizons, service-hour checks and recovery. | Schedule dates and transport health alone cannot establish that a trip is usable. |
+
+## Evidence and limits
+
+Measurements are UTF-8 bytes of minified JSON. The earlier baseline came from the public endpoint. The revision was measured locally with `bun scripts/measure-transit-tools.ts`. Definition measurements include name, description and input schema. The full catalog also includes expanded output contracts.
+
+| Measure | Earlier | Revision |
+| --- | ---: | ---: |
+| Five primary definitions | 14,176 | 11,236 |
+| All 18 definitions | 18,991 | 16,051 |
+| Full tools array | 81,841 | 91,521 |
+| Installable skill, whitespace-delimited words | 745 | 421 |
+
+The [network integration test](../tests/integration/network-planner.test.ts) returned 5,662 bytes in full and 3,521 bytes in compact mode for a synthetic Pier 39 to SFO deadline trip. Both gave the same steps and boardings. Compact revalidation succeeded. These sizes do not measure model tokens or real-world latency.
+
+A four-case skill exercise exposed two mistakes without guidance. The evaluator proposed further calls after an expired timetable and compared separate predictions as a route check. With the guide and updated tool arguments, a fresh evaluator stopped on expiry, rechecked the onboard leg, avoided promising messages, and withheld a wheelchair-access claim. This small qualitative check changed the available arguments too. It cannot isolate the effect of the skill. The 11 scripted prompt fixtures check deterministic responses and do not measure model tool selection.
+
+The exact planner remains bounded by time, memory and the network layer's four candidate route sets. Say “latest found in this window.” Small fixtures exercise a later feasible train beyond the first three, revised walk timing, shared rides, unavailable data, expired references, missed departures, blocked elevators, stairs, escalators and forbidden transfers. Production-scale latency, agency planner comparisons, real client adoption, provider quotas under load and notification delivery remain unverified.
+
+## Release checks
+
+Run `bun run build`, `bun run test`, `bun run test:apps`, `bun scripts/run-prompt-evals.ts --dry-run` and `bash scripts/run-conformance.sh`. Both conformance reports are required. The fixture build implements the prescribed protocol exercises in an isolated Worker. The release bundle has no diagnostic entry point.
+
+On December 26, 2026, the local build, 1,156 unit and integration tests, 38 Worker tests, 64 Chromium tests and 11 prompt fixtures passed. The separate live-provider test passed against the WMATA rail schedule. Both production and preview dry-runs passed.
+
+| Frozen MCP 2026-07-28 check | Required results |
+| --- | --- |
+| Isolated diagnostic build | 117 passed, zero failures, two list-change warnings across 37 scenarios. |
+| Public catalog build | 78 passed, 29 missing diagnostic fixtures, four warnings. All mapped product checks passed. |
+
+The official score belongs to the diagnostic build. The fixture scenarios include media samples and requests for client sampling, roots and elicitation. The 18-tool production server intentionally omits these exercises. Optional Tasks and pending scenarios remain outside the required score.
+
+Production acceptance requires a post-refresh report from this version, published service dates in all three regions, actual departures and open journeys, plus direct HTTP checks of the public catalog and client-held rechecks.

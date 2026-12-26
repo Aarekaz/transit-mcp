@@ -10,7 +10,7 @@ import type { Env } from '../../src/types';
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-function fixture(exitCode = 0) {
+function fixture(exitCode = 0, productCode = 0) {
   const root = mkdtempSync(join(tmpdir(), 'transit-conformance-test-'));
   roots.push(root);
   const write = (path: string, source: string) => { const file = join(root, path); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, source); };
@@ -18,6 +18,7 @@ function fixture(exitCode = 0) {
   write('node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml', 'server:\n  - tools-list\nclient:\nnot_scored:\n  - scenario: tasks-lifecycle\n    leg: server\n    reason: extension\n');
   write('scripts/mcp-conformance-profile.json', JSON.stringify({ profile: 'transit-mcp-2026-07-28-v2', revision: '2026-07-28', refereeVersion: '0.2.0-alpha.11',
     requirementsSha256: createHash('sha256').update(readFileSync(join(root, 'node_modules/@modelcontextprotocol/conformance/requirements/2026-07-28.yaml'))).digest('hex'),
+    diagnosticFollowups: {}, diagnosticWarnings: [],
     requiredChecks: { 'tools-list': [{ id: 'check', statuses: ['SUCCESS', 'FAILURE'] }] },
     evidence: { real: { file: 'tests/real.test.ts', title: 'real contract' }, worker: { file: 'tests/workers/real.test.ts', title: 'real Worker contract' } }, diagnosticChecks: [] }));
   write('node_modules/vitest/vitest.mjs', `
@@ -26,7 +27,8 @@ function fixture(exitCode = 0) {
     if (worker) {
       const config = process.env.MCP_CONFORMANCE_WRANGLER_CONFIG;
       if (!config || config.startsWith(${JSON.stringify(root + '/')})) process.exit(37);
-      if (JSON.parse(fs.readFileSync(config)).vars.SFBAY_MODE !== 'off') process.exit(38);
+      const workerConfig = JSON.parse(fs.readFileSync(config));
+      if (workerConfig.vars.SFBAY_MODE !== 'off' || !workerConfig.main.endsWith('/src/index.ts')) process.exit(38);
     }
     fs.writeFileSync(process.argv[process.argv.indexOf('--outputFile')+1], JSON.stringify({ success: true, numTotalTests: 1, testResults: [{ name: worker ? ${JSON.stringify(join(root, 'tests/workers/real.test.ts'))} : ${JSON.stringify(join(root, 'tests/real.test.ts'))}, assertionResults: [{ title: worker ? 'real Worker contract' : 'real contract', status: 'passed' }] }] }));
   `);
@@ -36,8 +38,8 @@ function fixture(exitCode = 0) {
     const args = process.argv.slice(2), config = JSON.parse(fs.readFileSync(args[args.indexOf('--config') + 1]));
     if (args[0] !== 'dev' || !args.includes('--local') || config.triggers || config.routes || config.analytics_engine_datasets) process.exit(33);
     if (process.env.SF511_API_KEY || process.env.CLOUDFLARE_API_TOKEN || process.env.MCP_CONFORMANCE_TOKEN) process.exit(34);
-    fs.writeFileSync(${JSON.stringify(join(root, 'worker-pid'))}, String(process.pid));
-    http.createServer((req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ name: 'Transit MCP', protocolVersion: '2026-07-28' })); }).listen(Number(args[args.indexOf('--port') + 1]), '127.0.0.1');
+    fs.appendFileSync(${JSON.stringify(join(root, 'worker-pid'))}, process.pid + ' ');
+    http.createServer((req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ main: config.main, name: 'Transit MCP', protocolVersion: '2026-07-28' })); }).listen(Number(args[args.indexOf('--port') + 1]), '127.0.0.1');
   `);
   write('node_modules/@modelcontextprotocol/conformance/dist/index.js', `
     const fs = require('node:fs'), path = require('node:path');
@@ -45,15 +47,18 @@ function fixture(exitCode = 0) {
     if (!args.includes('--requirements') || args[args.indexOf('--requirements')+1] !== '2026-07-28') process.exit(35);
     if (args[0] === 'server') {
       fetch(args[args.indexOf('--url')+1].replace('/mcp','/info')).then(async r => {
-        if (!(await r.json()).name) process.exit(36);
+        const info = await r.json();
         const output = args[args.indexOf('--output-dir') + 1];
-        for (const [name, status] of [['tools-list', ${JSON.stringify(exitCode ? 'FAILURE' : 'SUCCESS')}], ['tasks-lifecycle', 'FAILURE']]) {
+        const product = output.endsWith('/product-results');
+        if (!info.main.endsWith(product ? '/src/index.ts' : '/tests/conformance/worker.ts')) process.exit(36);
+        const code = product ? ${productCode} : ${exitCode};
+        for (const [name, status] of [['tools-list', code ? 'FAILURE' : 'SUCCESS'], ['tasks-lifecycle', 'FAILURE']]) {
           const p = path.join(output, 'server-' + name + '-2026-10-18T00-00-00-000Z');
           fs.mkdirSync(p, { recursive: true });
           fs.writeFileSync(path.join(p, 'checks.json'), JSON.stringify([{ id: 'check', name: 'Fixture check', description: 'Controlled lifecycle check', timestamp: '2026-10-18T00:00:00.000Z', specReferences: [], status, errorMessage: 'private-canary' }]));
         }
         console.log('Required conformance: fixture result; optional extensions reported separately');
-        process.exit(${exitCode});
+        process.exit(code);
       });
     }
   `);
@@ -68,16 +73,20 @@ describe('managed local conformance runner', () => {
     expect(spawnSync('bash', ['-n', 'scripts/run-conformance.sh']).status).toBe(0);
   });
 
-  it.each([0, 23])('starts an isolated Worker, preserves official exit %s, and terminates only its child', async code => {
+  it.each([[0, 0], [23, 0], [0, 1]])('isolates both builds and preserves diagnostic exit %s and product exit %s', async (code, productCode) => {
     const runner = await import('../../scripts/run-conformance.mjs').catch(() => undefined);
     expect(runner, 'a managed runner must start the local Worker').toBeDefined();
     vi.stubEnv('SF511_API_KEY', 'private-canary');
     vi.stubEnv('CLOUDFLARE_API_TOKEN', 'private-canary');
-    const root = fixture(code);
+    const root = fixture(code, productCode);
     const result = await runner!.runConformance(root);
     roots.push(result.directory);
     expect(result.officialExitCode).toBe(code);
-    expect(result.exitCode).toBe(code ? 1 : 0);
+    expect(result.productExitCode).toBe(productCode);
+    expect(result.diagnostic.passed).toBe(!code);
+    expect(result.product.passed).toBe(!productCode);
+    expect(result.productSummary.required.failed).toBe(productCode ? 1 : 0);
+    expect(result.exitCode).toBe(code || productCode ? 1 : 0);
     expect(result).toHaveProperty('summary.required');
     expect(result.summary.required).toMatchObject({ scenarios: 1, passed: code ? 0 : 1, failed: code ? 1 : 0 });
     expect(result.summary.notScored.extension).toMatchObject({ scenarios: 1, passed: 0, failed: 1 });
@@ -85,8 +94,9 @@ describe('managed local conformance runner', () => {
     expect(existsSync(join(result.directory, 'requirements.txt'))).toBe(true);
     expect(readFileSync(join(root, '.dev.vars'), 'utf8')).toContain('private-canary');
     expect(readFileSync(join(result.directory, 'conformance.log'), 'utf8')).not.toContain('private-canary');
-    const pid = Number(readFileSync(join(root, 'worker-pid'), 'utf8'));
-    expect(() => process.kill(pid, 0)).toThrow();
+    const pids = readFileSync(join(root, 'worker-pid'), 'utf8').trim().split(' ').map(Number);
+    expect(pids).toHaveLength(2);
+    for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
     const config = JSON.parse(readFileSync(join(result.directory, 'wrangler.json'), 'utf8'));
     expect(config.vars.SFBAY_MODE).toBe('off');
     expect(config.vars.TRANSIT_COVERAGE_MODES).toBe('{"dc":"off","nyc":"off","sfbay":"off"}');

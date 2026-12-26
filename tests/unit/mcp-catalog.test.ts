@@ -426,6 +426,8 @@ describe('golden MCP catalog', () => {
       },
     });
     expect((message.result?.capabilities as Record<string, unknown>).extensions).toEqual({
+      'io.modelcontextprotocol/skills': expect.any(Object),
+      'io.modelcontextprotocol/events': expect.any(Object),
       'io.modelcontextprotocol/ui': {
         mimeTypes: [TRANSIT_BOARD_MIME],
       },
@@ -913,13 +915,14 @@ describe('SDK v2 resource contracts', () => {
     expect(incidents?.metadata?.description).not.toMatch(/4\.0|Phase 2\.5|subscribe/i);
   });
 
-  it('registers exactly three templates in order with concrete metadata and cache hints', async () => {
+  it('registers the SDK skill and four transit templates in order with concrete metadata and cache hints', async () => {
     const resources = registeredResourceTemplates();
 
     expect(Object.entries(resources).map(([name, resource]) => [
       name,
       resource.resourceTemplate.uriTemplate.toString(),
     ])).toEqual([
+      ['io.modelcontextprotocol/skills', 'skill://{+path}'],
       ['station', 'transit://stations/{city}/{id}'],
       ['route', 'transit://routes/{city}/{id}'],
       ['incidents', 'transit://incidents/{city}'],
@@ -950,6 +953,7 @@ describe('SDK v2 resource contracts', () => {
       cacheScope: 'public',
     });
     expect(message.result?.resourceTemplates).toEqual([
+      expect.objectContaining({ name: 'io.modelcontextprotocol/skills', uriTemplate: 'skill://{+path}' }),
       ...EXPECTED_RESOURCE_NAMES.map(name => ({
         name,
         uriTemplate: EXPECTED_RESOURCE_CONTRACTS[name].uriTemplate,
@@ -1288,13 +1292,11 @@ describe('SDK v2 prompt contracts', () => {
       }
     }
     expect([...referencedTools].sort()).toEqual([
-      'find_transit',
       'get_elevator_incidents',
       'get_incidents',
       'get_station_predictions',
       'get_stations_by_line',
       'plan_trip',
-      'search_stations',
     ]);
 
     const invalid = await requestOverSdkWire(

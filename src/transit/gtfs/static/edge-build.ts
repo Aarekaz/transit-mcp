@@ -22,7 +22,7 @@ export interface ScanResult {
   sources: ArtifactManifestV2['sources']; agencyTimezones: ArtifactManifestV2['agencyTimezones'];
   discovery: ArtifactManifestV2['discoveries'][number]; discoveryBytes: Uint8Array;
   places: NonNullable<ArtifactManifestV2['places']>[number]; placesBytes: Uint8Array;
-  stats: { trips: number; stops: number; routes: number };
+  stats: { trips: number; stops: number; routes: number; wmataRailLines?: string[] };
   /** For ranged per-date reads of a stored uncompressed copy; never a step result. */
   stopTimes: { header: string; size: number; tripRanges: TripRanges; tripStarts: TripStarts };
 }
@@ -112,6 +112,7 @@ export async function scanArchive(archive: Uint8Array, source: EdgeSource, windo
   // Streamed: only trip -> route is kept. Parsing the whole table into row objects held every
   // trip twice, and WMATA's December bus feed (33-character trip IDs) exceeded the step's memory.
   const tripRoutes = new Map<string, string>();
+  const tripServices = source.coverage.id === 'dc' && source.feedId === 'wmata' ? new Map<string, string>() : undefined;
   let tripColumns: string[] | undefined, tripIdColumn = -1, routeIdColumn = -1;
   for await (const raw of csvRecords(new Blob([text['trips.txt']!]).stream())) {
     const fields = parseCsvRecord(raw);
@@ -126,6 +127,7 @@ export async function scanArchive(archive: Uint8Array, source: EdgeSource, windo
     if (!tripId || !routeId) throw new Error('Missing trip identity');
     if (tripRoutes.has(tripId)) throw new Error('duplicate trip_id');
     tripRoutes.set(tripId, routeId);
+    if (tripServices) tripServices.set(tripId, fields[tripColumns.indexOf('service_id')]!);
   }
   const stops = parseGtfsCsv(text['stops.txt']!);
   const parents = new Map(stops.map(stop => [stop.stop_id!, stop.parent_station ?? '']));
@@ -177,11 +179,24 @@ export async function scanArchive(archive: Uint8Array, source: EdgeSource, windo
     window: { startDate: start, endDate: end }, source: { url: source.url, retrievedAt: source.retrievedAt }, identity });
   const discovery: DiscoveryIndex = { ...skeleton.discovery, tripProviderIds: [...tripRoutes.keys()].sort(),
     stopRoutes: Object.fromEntries([...stopRoutes].map(([stop, routes]) => [stop, [...routes].sort()])) };
+  const stats: ScanResult['stats'] = { trips: tripRoutes.size, stops: discovery.stops.length, routes: discovery.routes.length };
+  if (tripServices) {
+    const served = new Set<string>();
+    const calendars = buildServiceCalendars(text['calendar.txt'] ? parseGtfsCsv(text['calendar.txt']) : [], text['calendar_dates.txt'] ? parseGtfsCsv(text['calendar_dates.txt']) : []);
+    const active = new Set(Object.entries(calendars).filter(([, calendar]) =>
+      dates.some(date => date >= today && isServiceActive(calendar, date))).map(([id]) => id));
+    for (const [trip, route] of tripRoutes) {
+      if (served.has(route) || (tripStarts[trip]?.[2] ?? 0) < 2) continue;
+      if (active.has(tripServices.get(trip)!)) served.add(route);
+    }
+    stats.wmataRailLines = discovery.routes.filter(route => route.routeType === 1 && served.has(route.providerId))
+      .map(route => route.providerId).sort();
+  }
   const discoveryBytes = new TextEncoder().encode(canonicalJson(discovery)), discoveryHash = await sha256(discoveryBytes);
   const places = await placesArtifact(discovery, discoveryHash);
   return { identity, dates, sources: skeleton.manifest.sources, agencyTimezones: skeleton.manifest.agencyTimezones,
     discovery: { feedId: source.feedId, key: `artifacts/${source.coverage.id}/v2/${source.feedId}/discovery/${discoveryHash}.json`, sha256: discoveryHash, byteLength: discoveryBytes.length },
-    discoveryBytes, places: places.descriptor, placesBytes: places.bytes, stats: { trips: tripRoutes.size, stops: discovery.stops.length, routes: discovery.routes.length },
+    discoveryBytes, places: places.descriptor, placesBytes: places.bytes, stats,
     stopTimes: { header: stopTimesHeader, size: stopTimes.size, tripRanges, tripStarts } };
 }
 

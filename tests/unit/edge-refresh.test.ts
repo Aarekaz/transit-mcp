@@ -99,6 +99,9 @@ describe('edge schedule build', () => {
       exclude: { files: ['pathways.txt'], reason: 'Publisher table fails validation.' } };
     const scan = await scanArchive(archive, source, 1, Date.parse(NOW));
     expect(scan.sources[0]).toMatchObject({ archiveSha256: await sha256(archive), derivedFrom: { archiveSha256: await sha256(archive), excludedFiles: ['pathways.txt'] } });
+    expect(scan.stats.wmataRailLines).toEqual(['RED']);
+    const inactive = await zip({ ...DC_FILES, 'calendar.txt': DC_FILES['calendar.txt']!.replace('20261031', '20261018') } as Record<string, string>);
+    expect((await scanArchive(inactive, source, 1, Date.parse(NOW))).stats.wmataRailLines).toEqual([]);
     expect(scan.identity.sha256).not.toBe(await sha256(archive));
     const built = await buildServiceDate(archive, source, scan.identity, '20261019', BAND_SECONDS);
     expect(built.trips).toBe(2); // the single-stop SHUTTLE placeholder is never service
@@ -115,6 +118,16 @@ describe('change guards', () => {
   it('accepts ordinary publisher changes and the first publication', () => {
     expect(guardRefresh(null, stats(10, { '20261019': 10 }))).toEqual([]);
     expect(guardRefresh(stats(1000, { '20261019': 900 }), stats(1010, { '20261019': 880, '20261026': 500 }))).toEqual([]);
+  });
+  it('allows a WMATA shuttle to end only when all six Metrorail lines remain and other guards pass', () => {
+    const before = stats(1000, { '20261226': 900 }, 463, 7);
+    const six = stats(1000, { '20261226': 900 }, 463, 6);
+    const wmataRailLines = ['BLUE', 'GREEN', 'ORANGE', 'RED', 'SILVER', 'YELLOW'];
+    expect(guardRefresh(before, { ...six, wmataRailLines })).toEqual([]);
+    expect(guardRefresh(before, six)).toEqual(['ROUTES_DROPPED:7->6']);
+    expect(guardRefresh(before, { ...six, wmataRailLines: wmataRailLines.slice(1) })).toEqual(['ROUTES_DROPPED:7->6']);
+    expect(guardRefresh(before, { ...six, wmataRailLines, stops: 100, dates: { '20261226': 0 } }))
+      .toEqual(['STOPS_DROPPED:463->100', 'SERVICE_DROPPED:20261226:900->0']);
   });
   it('rejects truncated or emptied schedules', () => {
     expect(guardRefresh(null, stats(0, {}))).toEqual(['EMPTY_SCHEDULE']);
@@ -304,6 +317,29 @@ describe('edge refresh workflow', () => {
     await checkStaticSources(env, Date.now());
     await checkStaticSources(env, Date.now() + 10 * 60_000);
     expect(created).toEqual([`refresh-nyc-${f.hash.slice(0, 32)}-w${new Date(Date.now()).toISOString().slice(0, 10).replaceAll('-', '')}`]);
+  });
+
+  it('retries a rejected archive on a new service day near expiry without duplicating a running build', async () => {
+    const f = await setup();
+    expect((await runRefresh(f.env, f.params, steps())).outcome).toBe('published');
+    const archive = await zip({ ...NYC_FILES, 'agency.txt': NYC_FILES['agency.txt'].replace('Transit', 'Rail') } as Record<string, string>);
+    const id = 'refresh-nyc-' + (await sha256(archive)).slice(0, 32);
+    const created = new Set<string>([id]);
+    let status = 'running';
+    const env = { ...f.env, TRANSIT_REFRESH: { create: async (options: {id: string}) => {
+      if (created.has(options.id)) throw new Error('instance already exists');
+      created.add(options.id);
+    }, get: async () => ({ status: async () => ({ status, output: { outcome: 'rejected' } }) }) } } as unknown as Env;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => String(url).includes('gtfs_supplemented')
+      ? new Response(archive) : new Response(null, { status: 503 }));
+    vi.setSystemTime(Date.now() + 6 * 86_400_000);
+    await checkStaticSources(env, Date.now());
+    expect([...created]).toEqual([id]);
+    status = 'complete';
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await checkStaticSources(env, Date.now());
+    await checkStaticSources(env, Date.now() + 10 * 60_000);
+    expect([...created]).toEqual([id, id + '-retry20261026']);
   });
 
   it('treats a re-zipped archive with the same tables as unchanged, and rebuilds when a table changes', async () => {

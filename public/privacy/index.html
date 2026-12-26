@@ -42,7 +42,7 @@
       <p class="eyebrow">Service information</p>
       <h1>Privacy, in plain language.</h1>
       <p class="lede">Transit MCP is an anonymous, read-only transit information service. You can use it without creating an account. This page explains what a request carries and where that information can go.</p>
-      <p class="page-meta">Last updated <time datetime="2026-10-20">October 20, 2026</time></p>
+      <p class="page-meta">Last updated <time datetime="2026-12-26">December 26, 2026</time></p>
     </header>
 
     <article class="legal-copy">
@@ -55,7 +55,7 @@
 
       <section aria-labelledby="accounts-storage">
         <h2 id="accounts-storage">No account or credential collection</h2>
-        <p>Transit MCP 6.0 does not require accounts and does not intentionally collect GitHub identity, OAuth grants, access tokens, refresh tokens, client registrations, cookies, or browser storage.</p>
+        <p>Transit MCP does not require accounts and does not intentionally collect GitHub identity, OAuth grants, access tokens, refresh tokens, client registrations, cookies, or browser storage.</p>
         <p>If a client still sends an old bearer credential, the Worker removes the Authorization header before dispatch. Transit MCP does not use it to identify you or grant access.</p>
       </section>
 
@@ -67,8 +67,10 @@
       </section>
 
       <section aria-labelledby="request-state">
-        <h2 id="request-state">Short-lived transit-selection state</h2>
-        <p>When a station or journey endpoint is ambiguous, client-held signed request state can persist for up to five minutes. Legacy state contains public station-selection fields: the tool, city, normalized query, and offered station IDs. Global journey selection contains the tool, a request hash, schedule version, and offered endpoint references. It creates no server-side account or session.</p>
+        <h2 id="request-state">Short-lived information held by your client</h2>
+        <p>Transit MCP uses client-held signed request state for up to five minutes to confirm a station or your progress on a trip. Older tools use public station-selection fields including the city, normalized query and station IDs. A progress request uses a digest of your itinerary. Transit MCP creates no account or server-side session.</p>
+        <p>A compact trip option includes an encrypted copy of your itinerary called a <code>recheckRef</code>. Your client can send it back to check that trip until one hour after the planning window ends. Keep it private. Anyone with the reference can use it to request a recheck while it is valid.</p>
+        <p>For service updates, your client may keep a cursor for 30 minutes to check for changes in public data for a region or route. Transit MCP does not track your location or contact you in the background.</p>
         <p>Coordinates, place queries, transit references, and itineraries are processed only to answer your request and are excluded from application telemetry. Personal aliases such as home and work are resolved by your client and are not stored by Transit MCP.</p>
       </section>
 

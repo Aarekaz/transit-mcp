@@ -1,3 +1,5 @@
+import type { TransitLeg } from '../../src/transit/planner/types';
+import { validateItinerary } from '../../src/transit/planner/validator';
 import { describe, expect, it } from 'vitest';
 import { planJourney } from '../../src/transit/planner/plan';
 import { routeDepartAt } from '../../src/transit/planner/raptor';
@@ -148,7 +150,7 @@ describe('depart-at transit routing', () => {
     const f = await plannerFixture(input);
     const result = await planJourney({ ...f.query, maxWalkMetres: 100 });
     expect(result.candidates[0]?.legs).toMatchObject([{ kind: 'transit' }, { kind: 'walk', pathwayId: 'p', estimated: false, distanceMetres: 60 }, { kind: 'transit' }]);
-    input.files['pathways.txt'] = input.files['pathways.txt'].replace('60,100', '60,130');
+    input.files['pathways.txt'] = input.files['pathways.txt']!.replace('60,100', '60,130');
     expect((await planJourney({ ...(await plannerFixture(input)).query, maxWalkMetres: 100 })).candidates).toEqual([]);
   });
 
@@ -277,4 +279,39 @@ describe('depart-at transit routing', () => {
     const result = await planJourney({ ...f.query, realtime });
     expect(result.candidates.length).toBeGreaterThan(0);
   });
+});
+
+it.each([2, 4])('excludes stair and escalator pathway mode %s from step-free journeys even at accessible platforms', async mode => {
+  const input = pathwayInput();
+  input.files['pathways.txt'] = input.files['pathways.txt']!.replace('p,B,D,1,0', `p,B,D,${mode},0`);
+  const { query, source, compiled } = await plannerFixture(input);
+  const stepFree = { usableStopRefs: new Set(compiled.shard.stops.map(stop => stop.ref)) };
+  const ordinary = await planJourney({ ...query, maxWalkMetres: 65 });
+  expect(ordinary.candidates[0]?.legs.some(leg => leg.kind === 'walk' && leg.pathwayId === 'p')).toBe(true);
+  expect((await planJourney({ ...query, maxWalkMetres: 65, stepFree })).candidates).toEqual([]);
+  expect((await validateItinerary(ordinary.candidates[0]!, { ...source, stepFree })).reasons).toContain('STEP_FREE');
+});
+
+it('places an access walk immediately before the reserved boarding for an arrival deadline', async () => {
+  const { query } = await plannerFixture();
+  const departAt = at('07:20:00');
+  const { candidates } = await planJourney({ ...query, origin: { latitude: 36.9999, longitude: -122 }, maxWalkMetres: 100,
+    departAt, arriveBy: at('09:20:00'), boardingBufferSeconds: 30 });
+  expect(candidates[0]?.departAt).toBe(departAt);
+  expect(Date.parse(candidates[0]!.departureTime)).toBe(Date.parse(at('08:59:20')));
+  expect(Date.parse(candidates[0]!.legs[0]!.arrivalTime)).toBe(Date.parse(at('08:59:30')));
+});
+
+it('uses the new arrival to time a transfer walk and applies only the greater of walk and agency minimum', async () => {
+  const input = pathwayInput();
+  input.files['transfers.txt'] = 'from_stop_id,to_stop_id,transfer_type,min_transfer_time\nB,D,2,105\n';
+  const { query, source, version } = await plannerFixture(input);
+  const trip = (await planJourney({ ...query, maxWalkMetres: 65, boardingBufferSeconds: 5 })).candidates[0]!;
+  const stamp = Date.parse(at('09:05:00')) / 1000;
+  const checked = await validateItinerary(trip, { ...source, recheck: true, progress: { stage: 'on_board', legIndex: 0 },
+    now: at('09:05:00'), realtime: { version, producerTimestampSeconds: stamp, receivedAtSeconds: stamp, payload: [
+      { entityId: 'one', tripInstanceRef: (trip.legs[0] as TransitLeg).tripInstanceRef, stopId: 'B', stopSequence: 2, status: 'realtime', arrivalTimeSeconds: Date.parse(at('09:09:00')) / 1000 },
+      { entityId: 'two', tripInstanceRef: (trip.legs[2] as TransitLeg).tripInstanceRef, stopId: 'D', stopSequence: 1, status: 'realtime', departureTimeSeconds: Date.parse(at('09:11:00')) / 1000 },
+    ] } });
+  expect(checked).toMatchObject({ valid: true, remainingBoardings: [{ legIndex: 2, marginSeconds: 10 }] });
 });

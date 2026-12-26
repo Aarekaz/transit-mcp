@@ -152,6 +152,12 @@ describe('assembled MCP Worker', () => {
         { kind: 'transit', tripRef: corpusRef('trip', 'syn_bart_air_trip'), mode: 'subway', validatorOutcome: 'valid' },
       ],
     }]);
+    const compact = record((await request('plan_trip', { ...planArgs, detail: 'compact' })).structuredContent);
+    const option = record((compact.options as unknown[])[0]);
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(planned.structuredContent).length);
+    expect(option.steps).toHaveLength(3);
+    const recheck = record((await request('get_service_status', { recheckRef: option.recheckRef, progress: { stage: 'not_started' } })).structuredContent);
+    expect(recheck).toMatchObject({ journeyValid: true, recheck: { outcome: 'valid', remainingBoardings: [{ legIndex: 0 }, { legIndex: 2 }] } });
     // The same populated artifact must remain inaccessible with production's dark mode.
     for (const [name, args, collection] of [
       ['find_transit', { query: 'SFO' }, 'candidates'],
@@ -283,7 +289,7 @@ describe('assembled MCP Worker', () => {
     });
   });
 
-  it('exposes 13 legacy and 5 global tools, 4 resource templates, and 3 prompts with modern cache hints', async () => {
+  it('exposes 13 legacy and 5 global tools, 4 transit templates, the skill template and 3 prompts with modern cache hints', async () => {
     const [toolsResponse, resourcesResponse, promptsResponse] = await Promise.all([
       workerFetch(await modernMcpRequest('tools/list')),
       workerFetch(await modernMcpRequest('resources/templates/list')),
@@ -300,7 +306,7 @@ describe('assembled MCP Worker', () => {
       expect(tool._meta).toEqual(TRANSIT_BOARD_TOOL_META);
     }
     expect((resources.resourceTemplates as Array<{ name: string }>).map(item => item.name))
-      .toEqual([...EXPECTED_RESOURCE_NAMES, 'entity']);
+      .toEqual(['io.modelcontextprotocol/skills', ...EXPECTED_RESOURCE_NAMES, 'entity']);
     expect((prompts.prompts as Array<{ name: string }>).map(prompt => prompt.name))
       .toEqual(EXPECTED_PROMPT_NAMES);
     for (const result of [tools, resources, prompts]) {

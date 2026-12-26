@@ -6,6 +6,7 @@ import {
 import { clear, element } from './dom';
 import { isRecord, isSupportedToolName } from './model';
 import { renderToolResult } from './render';
+import type { CheckTrip } from './trip';
 import './styles.css';
 
 type ToolInputHandler = NonNullable<App['ontoolinput']>;
@@ -404,6 +405,7 @@ export async function createTransitBoardApp(
     hostContext = mergeHostContext(hostContext, update);
     if (originToolName === null && typeof hostContext.toolInfo?.tool.name === 'string') {
       originToolName = hostContext.toolInfo.tool.name;
+      if (originToolName === 'plan_trip') refreshButton.textContent = 'Refresh options';
     }
     if (hostContext.theme === 'light' || hostContext.theme === 'dark') {
       root.dataset.theme = hostContext.theme;
@@ -425,6 +427,18 @@ export async function createTransitBoardApp(
     }
     updateRefreshAvailability();
     updateFullscreenControl();
+  };
+
+  const checkTrip: CheckTrip = async (trip, progress) => {
+    if (teardownStarted || toolLifecycleCancelled || refreshInFlight) return;
+    const generation = renderGeneration;
+    const scope = trip.recheckRef ? { recheckRef: trip.recheckRef } : { itinerary: trip };
+    const result = await app.callServerTool({
+      name: 'get_service_status',
+      arguments: { ...scope, progress },
+    });
+    if (result.isError || generation !== renderGeneration) return;
+    return result.structuredContent ?? textFallback(result);
   };
 
   const renderResult = (result: ToolResult, successMessage: string): void => {
@@ -458,7 +472,7 @@ export async function createTransitBoardApp(
       return;
     }
     pendingResult = null;
-    const rendered = renderToolResult(resultHost, originToolName, structured);
+    const rendered = renderToolResult(resultHost, originToolName, structured, checkTrip);
     setStatus(rendered ? successMessage : 'Transit result unavailable.', false);
   };
 
@@ -629,7 +643,7 @@ export async function createTransitBoardApp(
 
 export function createTransitBoardSdkApp(): App {
   return new App(
-    { name: 'Transit MCP Transit Board', version: '6.1.0' },
+    { name: 'Transit MCP Transit Board', version: '6.2.0' },
     { availableDisplayModes: ['inline', 'fullscreen'] },
     { autoResize: false, strict: true },
   );

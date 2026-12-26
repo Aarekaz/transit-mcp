@@ -138,6 +138,17 @@ export class StaticArtifactStore {
   }
 }
 
+/** Share one verified manifest between the tools and readiness checks. Each call to
+ * current() still re-reads the small pointer, so publication is visible immediately. */
+const artifactStores = new WeakMap<R2Bucket, Map<string, StaticArtifactStore>>();
+export function artifactStore(bucket: R2Bucket, coverageId: string): StaticArtifactStore {
+  let stores = artifactStores.get(bucket);
+  if (!stores) { stores = new Map(); artifactStores.set(bucket, stores); }
+  let store = stores.get(coverageId);
+  if (!store) { store = new StaticArtifactStore(bucket, coverageId); stores.set(coverageId, store); }
+  return store;
+}
+
 function indexKey(value: unknown): string {
   const record = value as { stopId?: string; entityId?: string; id?: string };
   return record.stopId ?? record.entityId ?? record.id ?? '';

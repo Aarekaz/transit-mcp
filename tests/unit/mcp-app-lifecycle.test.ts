@@ -5,6 +5,7 @@ import {
   type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { PLAN_FIXTURE } from '../apps/fixtures';
 import { EXPECTED_TOOL_CONTRACTS } from '../fixtures/mcp-contracts';
 
 type ToolInputHandler = NonNullable<App['ontoolinput']>;
@@ -632,6 +633,43 @@ describe('Transit Board Apps lifecycle', () => {
     expect(queryRequired(mount, 'h1').textContent).toBe('A01 train arrivals');
     expect(mount.textContent).not.toContain('wrong fallback');
     expect(mount.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('rechecks the complete selected itinerary, preserving fields omitted from directions', async () => {
+    const { app, mount } = await startLifecycle(completeContext('plan_trip'));
+    const { options, ...metadata } = PLAN_FIXTURE;
+    const { recheckRef: _ref, ...rail } = options[0]!;
+    const itinerary = {
+      ...rail, accessibility: 'step_free', artifactVersion: 'v1', coverageId: 'dc',
+      steps: rail.steps.map(step => ({ ...step, journeyEvidence: 'opaque-fixture' })),
+      legs: [
+        { kind: 'walk', verification: 'unverified' },
+        { kind: 'walk', verification: 'pathway' },
+        { kind: 'transit', tripInstanceRef: 'fixture-trip', sources: [{ feedId: 'sample' }] },
+      ],
+    };
+    app.ontoolresult?.({ content: [], structuredContent: { ...metadata, itineraries: [itinerary] } });
+    expect(mount.textContent).not.toContain('opaque-fixture');
+    const submit = queryRequired<HTMLButtonElement>(mount, '.trip-check button');
+    const progress = queryRequired<HTMLSelectElement>(mount, '.trip-check select');
+    progress.value = '2';
+    app.nextResult = {
+      content: [], structuredContent: { ...metadata, recheck: {
+        outcome: 'invalid', nextAction: 'verify_access', reasons: ['ACCESSIBILITY_UNAVAILABLE'],
+      } },
+    };
+    submit.click();
+    expect(app.calls).toEqual([{
+      name: 'get_service_status', arguments: { itinerary, progress: { stage: 'on_board', legIndex: 2 } },
+    }]);
+    await expect.poll(() => mount.textContent).toContain('No current elevator report · Verify elevator access');
+    progress.value = '';
+    progress.dispatchEvent(new Event('change'));
+    expect(mount.textContent).not.toContain('Verify elevator access');
+    app.callError = new Error('host unavailable');
+    submit.click();
+    await expect.poll(() => mount.textContent).toContain('Trip check unavailable here');
+    expect(mount.textContent).toContain('Red toward Shady Grove');
   });
 
   it('retains a result delivered during connect until the initial host tool context is available', async () => {

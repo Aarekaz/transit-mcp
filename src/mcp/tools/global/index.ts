@@ -1,15 +1,15 @@
-import type { McpServer } from '@modelcontextprotocol/server';
-import type { MetroMcpContext } from '../../context';
+import type { McpServer, RequestStateCodec } from '@modelcontextprotocol/server';
+import type { MetroMcpContext, MetroRequestState } from '../../context';
 import { registerFindTool } from './find';
 import { registerPlanTool } from './plan';
 import { registerDeparturesTool } from './departures';
 import { registerServiceStatusTool } from './service-status';
 import { registerVehicleStatusTool } from './vehicle-status';
 
-export function registerGlobalTools(server: McpServer, context: MetroMcpContext): void {
+export function registerGlobalTools(server: McpServer, context: MetroMcpContext, codec: RequestStateCodec<MetroRequestState>): void {
   registerFindTool(server, context);
   registerPlanTool(server, context);
   registerDeparturesTool(server, context);
-  registerServiceStatusTool(server, context);
+  registerServiceStatusTool(server, context, codec);
   registerVehicleStatusTool(server, context);
 }

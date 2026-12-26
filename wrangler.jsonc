@@ -10,6 +10,7 @@
   "account_id": "313c4e6e881f1e07c880d7230541200a",
   "name": "metro-mcp",
   "main": "src/index.ts",
+  "rules": [{ "type": "Text", "globs": ["**/SKILL.md"], "fallthrough": true }],
   "compatibility_date": "2026-04-07",
   // Cloudflare may run several refresh Workflow steps in one invocation, and the CPU limit
   // covers the invocation: a bus timetable step inherited the previous step's use and died

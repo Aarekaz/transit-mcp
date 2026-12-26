@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CANARY_KEY, CANARY_STALE_SECONDS, canaryDue, canaryHealthResponse, canaryRecheckDue, recordCanary } from '../../src/canary';
+import { CANARY_KEY, CANARY_STALE_SECONDS, canaryDue, canaryHealthResponse, canaryRecheckDue, recordCanary, runCanary } from '../../src/canary';
+import { SERVER_VERSION } from '../../src/config';
+import * as http from '../../src/mcp/http-handler';
 import { NOW, bandedArtifact, liveEnv, nowSeconds, upstream, wireHub, feedBytes } from '../helpers/dc-nyc-realtime';
 import { NYC_TRIP_FEEDS } from '../../src/regions/nyc';
 import { memoryStorage } from '../helpers/realtime-fixture';
@@ -9,9 +11,10 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('production canary', () => {
-  it('runs once every other day, on one five-minute tick', () => {
+  it('checks each day during service on both coasts, once per scheduled tick', () => {
     const ticks = Array.from({ length: 4 * 24 * 12 }, (_, i) => Date.UTC(2026, 9, 20) + i * 5 * 60_000).filter(canaryDue);
-    expect(ticks.map(tick => new Date(tick).toISOString())).toEqual(['2026-10-20T14:00:00.000Z', '2026-10-22T14:00:00.000Z']);
+    expect(ticks.map(tick => new Date(tick).toISOString())).toEqual([20, 21, 22, 23].flatMap(day =>
+      [`2026-10-${day}T16:00:00.000Z`, `2026-10-${day}T22:00:00.000Z`]));
   });
 
   it('checks again every hour after a failure, and not at all while it passes', async () => {
@@ -19,13 +22,24 @@ describe('production canary', () => {
     const ticks = Array.from({ length: 24 * 12 }, (_, i) => Date.UTC(2026, 9, 21) + i * 5 * 60_000);
     const due = async () => (await Promise.all(ticks.map(async tick => await canaryRecheckDue(env, tick) ? tick : 0))).filter(Boolean);
     expect(await due()).toEqual([]);
-    const save = (ok: boolean) => db.bucket.put(CANARY_KEY, JSON.stringify({ latest: { at: new Date(NOW).toISOString(), ok, checks: [] }, history: [] }));
+    const save = (ok: boolean) => db.bucket.put(CANARY_KEY, JSON.stringify({ latest: { version: SERVER_VERSION, at: new Date(NOW).toISOString(), ok, checks: [] }, history: [] }));
     await save(true);
     expect(await due()).toEqual([]);
     await save(false);
-    expect((await due()).map(tick => new Date(tick).toISOString().slice(11, 16))).toEqual(Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`));
+    expect((await due()).map(tick => new Date(tick).toISOString().slice(11, 16))).toEqual(Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`).filter(time => time !== '16:00' && time !== '22:00'));
     // The scheduled run is not doubled.
-    expect(await canaryRecheckDue(env, Date.UTC(2026, 9, 22, 14))).toBe(false);
+    expect(await canaryRecheckDue(env, Date.UTC(2026, 9, 22, 16))).toBe(false);
+  });
+
+  it('checks a newly released server at the next tick and repeats only when a failed schedule recovers', async () => {
+    const db = memoryStorage(), env = { TRANSIT_ARTIFACTS: db.bucket, TRANSIT_COVERAGE_MODES: '{"dc":"on"}' } as unknown as Env;
+    const tick = Date.UTC(2026, 9, 21, 17, 20);
+    const latest = { at: new Date(NOW).toISOString(), ok: false, checks: [] };
+    await db.bucket.put(CANARY_KEY, JSON.stringify({ latest, history: [] }));
+    expect(await canaryRecheckDue(env, tick)).toBe(true);
+    await db.bucket.put(CANARY_KEY, JSON.stringify({ latest: { ...latest, version: SERVER_VERSION, schedulesOk: false }, history: [] }));
+    expect(await canaryRecheckDue(env, tick)).toBe(false);
+    expect(await canaryRecheckDue({ ...env, TRANSIT_COVERAGE_MODES: '{}' }, tick)).toBe(true);
   });
 
   it('answers 200 only for a recent passing report, with the failures otherwise', async () => {
@@ -63,5 +77,24 @@ describe('production canary', () => {
     const health = await (await canaryHealthResponse(env)).json() as { ok: boolean; recent: { failed: string[] }[] };
     expect(health.ok).toBe(false);
     expect(health.recent.at(-1)!.failed).toEqual(expect.arrayContaining(['nyc.plan', 'nyc.bus']));
+  });
+
+  it.each(['retry_with_routes', 'stop'])('requires an open SF itinerary and respects the suggested action %s', async nextAction => {
+    const env = liveEnv(memoryStorage(), { TRANSIT_COVERAGE_MODES: '{}', SFBAY_MODE: 'on' });
+    vi.spyOn(http, 'handleMcpRequest').mockImplementation(async request => {
+      const { params } = await request.json() as { params: { name: string; arguments: { query?: string; routes?: string[] } } };
+      const structuredContent = params.name === 'find_transit'
+        ? { candidates: [{ stopType: 'station', ref: params.arguments.query, name: params.arguments.query }] }
+        : params.name === 'get_departures' ? { status: 'realtime', departures: [{}] }
+        : params.arguments.routes?.[0] === 'BART' ? { status: 'scheduled_only', itineraries: [{}] }
+        : { nextAction, itineraries: [], routeHints: { direct: [{ ref: 'BART' }] }, reasons: ['PLANNING_UNAVAILABLE'] };
+      return Response.json({ result: { structuredContent } });
+    });
+    const report = await runCanary(env, Date.parse('2026-10-19T12:00:00-07:00'));
+    expect(report.ok).toBe(false);
+    expect(report.checks.filter(check => !check.ok)).toMatchObject([{ name: 'sfbay.plan', detail: expect.stringContaining('PLANNING_UNAVAILABLE') }]);
+    const guided = report.checks.find(check => check.name === 'sfbay.guided_plan');
+    if (nextAction === 'retry_with_routes') expect(guided?.ok).toBe(true);
+    else expect(guided).toBeUndefined();
   });
 });

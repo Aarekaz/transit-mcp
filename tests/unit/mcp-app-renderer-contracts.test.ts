@@ -8,8 +8,8 @@ import { EXPECTED_GLOBAL_TOOL_NAMES } from '../fixtures/mcp-contracts';
 const projectPath = (path: string) => resolve(process.cwd(), path);
 
 describe('Transit Board renderer build contracts', () => {
-  it('does not interpret global structured results as legacy app results', () => {
-    for (const name of EXPECTED_GLOBAL_TOOL_NAMES) expect(isSupportedToolName(name)).toBe(false);
+  it('only accepts global tools with a dedicated renderer', () => {
+    for (const name of EXPECTED_GLOBAL_TOOL_NAMES) expect(isSupportedToolName(name)).toBe(name === 'plan_trip');
   });
   it('type-checks the renderer test and representative fixture in the browser program', () => {
     const listedFiles = execFileSync(

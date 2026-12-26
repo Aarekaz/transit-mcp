@@ -12,6 +12,7 @@ it('actual Workers config ignores adjacent checkout .dev.vars and uses the isola
   mkdirSync(join(checkout, 'tests/workers'), { recursive: true });
   mkdirSync(isolated);
   for (const entry of ['node_modules', 'src', 'public']) symlinkSync(join(source, entry), join(checkout, entry));
+  symlinkSync(join(source, 'tests/helpers'), join(checkout, 'tests/helpers'));
   copyFileSync(join(source, 'vitest.workers.config.ts'), join(checkout, 'vitest.workers.config.ts'));
   copyFileSync(join(source, 'wrangler.jsonc'), join(checkout, 'wrangler.jsonc'));
   writeFileSync(join(checkout, 'package.json'), '{"type":"module"}');

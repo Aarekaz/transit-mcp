@@ -534,7 +534,7 @@ for (const toolName of TOOL_NAMES) {
   });
 }
 
-test('captures review screenshots for all five visual families', async ({ page }) => {
+test('captures review screenshots for all visual families', async ({ page }) => {
   mkdirSync('output/playwright', { recursive: true });
   const representatives = [
     ['arrival', 'get_station_predictions'],
@@ -542,6 +542,7 @@ test('captures review screenshots for all five visual families', async ({ page }
     ['network', 'get_all_stations'],
     ['route', 'get_bus_routes'],
     ['vehicle', 'get_bus_positions'],
+    ['trip', 'plan_trip'],
   ] as const;
   for (const [family, toolName] of representatives) {
     const frame = await selectScenario(page, toolName);
@@ -625,6 +626,47 @@ test('keeps controls keyboard reachable, named, and visibly focused', async ({ p
   expect(await search.evaluate(element => getComputedStyle(element).outlineStyle)).not.toBe('none');
 });
 
+test('plan_trip compares options and rechecks a specific ride through the host at 320px', async ({ page }) => {
+  await page.locator('#width-control').selectOption('320');
+  const frame = await selectScenario(page, 'plan_trip');
+  const board = frame.locator('#transit-board');
+  await expect(board).toContainText('08:02 → 08:13');
+  await expect(board).toContainText('3 min to spare · Walk unverified');
+  await expect(board).not.toContainText('compact-rail');
+  await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(320);
+  expect(await frame.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await board.screenshot({ path: 'output/playwright/trip-narrow.png' });
+  expect((await snapshot(page)).calls).toEqual([]);
+  await frame.getByLabel('Journey progress').selectOption({ label: 'On Red from Red Line platform' });
+  const recheck = frame.getByRole('button', { name: 'Recheck trip' });
+  await recheck.click();
+  await expect(board).toContainText('Arrival 08:14');
+  expect((await snapshot(page)).calls).toEqual([{
+    name: 'get_service_status',
+    arguments: { recheckRef: 'compact-rail', progress: { stage: 'on_board', legIndex: 2 } },
+  }]);
+
+  await frame.getByLabel('Journey progress').selectOption({ label: 'At Red Line platform for Red' });
+  await expect(board).not.toContainText('Arrival 08:14');
+  await recheck.click();
+  await expect(board).toContainText('Arrival 08:14');
+  expect((await snapshot(page)).calls.at(-1)).toEqual({
+    name: 'get_service_status',
+    arguments: { recheckRef: 'compact-rail', progress: { stage: 'at_stop', legIndex: 2 } },
+  });
+  const alternative = frame.getByRole('button', { name: /D6.*Schedule only/ });
+  await alternative.press('Enter');
+  await expect(alternative).toHaveAttribute('aria-pressed', 'true');
+  await expect(board).not.toContainText('Arrival 08:14');
+  await expect(board).toContainText('D6 toward Sibley Hospital');
+  await recheck.click();
+  await expect(board).toContainText('Ask in the conversation to recheck this option');
+  expect((await snapshot(page)).calls.at(-1)).toEqual({
+    name: 'get_service_status',
+    arguments: { recheckRef: 'compact-bus', progress: { stage: 'not_started' } },
+  });
+});
+
 test('reflows at an actual 320 CSS pixel iframe without horizontal overflow', async ({ page }) => {
   await page.locator('#width-control').selectOption('320');
   const frame = await selectScenario(page, 'get_all_stations');
@@ -674,7 +716,7 @@ test('applies host-native modern colors/fonts, themes, fullscreen, and safe area
   expect((await snapshot(page)).displayRequests).toEqual(['fullscreen']);
 });
 
-test('exposes a dedicated empty state for all thirteen tools', async ({ page }) => {
+test('exposes a dedicated empty state for every rendered tool', async ({ page }) => {
   for (const toolName of TOOL_NAMES) {
     const frame = await selectScenario(page, toolName, 'empty');
     await expect(frame.locator('[data-empty-state]')).toBeVisible();

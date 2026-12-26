@@ -9,6 +9,7 @@ import * as compiler from '../../src/transit/gtfs/static/compiler';
 import * as shards from '../../src/transit/gtfs/static/shards';
 import * as artifacts from '../../src/transit/gtfs/static/artifact';
 import { SFBAY_COVERAGE } from '../../src/regions/sfbay';
+import sfAllowlist from '../../data/sfbay-validator-allowlist.json';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -310,7 +311,7 @@ describe('MobilityData publication gate', () => {
     const fareError = (files: string[], total = files.length) => JSON.stringify({ summary, notices: [{ code: 'number_out_of_range', severity: 'ERROR', totalNotices: total,
       sampleNotices: files.map(filename => ({ filename, fieldName: 'amount' })) }] });
     const unused = compiler.unusedInputs(['agency.txt', 'stops.txt', 'fare_products.txt', 'shapes.txt'], ['trips.txt:block_id']);
-    expect([...unused].sort()).toEqual(['fare_products.txt', 'shapes.txt', 'stop_times.txt:shape_dist_traveled', 'trips.txt:block_id', 'trips.txt:shape_id']);
+    expect([...unused].sort()).toEqual(['agency.txt:agency_phone', 'fare_products.txt', 'shapes.txt', 'stop_times.txt:shape_dist_traveled', 'trips.txt:block_id', 'trips.txt:shape_id']);
     expect(await artifacts.validateMobilityDataReport(fareError(['fare_products.txt', 'fare_products.txt']), errorList(['fare_products.txt']), 'sfbay', '2026-10-17', unused))
       .toMatchObject({ acceptedErrors: ['number_out_of_range'] });
     for (const [raw, list, inputs] of [
@@ -325,6 +326,21 @@ describe('MobilityData publication gate', () => {
       [fareError(['fare_products.txt']), errorList(['fare_products.txt']), new Set<string>()],
     ] as const) await expect(artifacts.validateMobilityDataReport(raw, list, 'sfbay', '2026-10-17', inputs)).rejects.toThrow(/validator error/);
     await expect(artifacts.validateMobilityDataReport(fareError(['fare_products.txt']), errorList(['fare_products.txt'], '2026-10-01'), 'sfbay', '2026-10-17', unused)).rejects.toThrow(/Expired/);
+  });
+
+  it('accepts only the reviewed Muni 311 notice, checked against the actual agency row', async () => {
+    const agencies = 'agency_id,agency_phone\nAC,311\nSF,311\n';
+    const sample = { filename: 'agency.txt', fieldName: 'agency_phone', fieldValue: '311', csvRowNumber: 3 };
+    const check = (change = {}, table = agencies, totalNotices = 1) => artifacts.validateMobilityDataReport(
+      JSON.stringify({ summary, notices: [{ code: 'invalid_phone_number', severity: 'ERROR', totalNotices, sampleNotices: [{ ...sample, ...change }] }] }),
+      sfAllowlist, 'sfbay', '2026-12-26', compiler.unusedInputs(['agency.txt']), table);
+    await expect(check()).resolves.toMatchObject({ acceptedErrors: ['invalid_phone_number'] });
+    for (const change of [{ fieldValue: '999' }, { filename: 'stops.txt' }, { fieldName: 'agency_id' }, { csvRowNumber: 2 }, { csvRowNumber: 4 }]) {
+      await expect(check(change)).rejects.toThrow(/validator error/);
+    }
+    await expect(check({}, agencies.replace('SF,311', 'SF,999'))).rejects.toThrow(/validator error/);
+    await expect(check({}, '')).rejects.toThrow(/validator error/);
+    await expect(check({}, agencies, 2)).rejects.toThrow(/validator error/);
   });
 
   it('blocks errors, unlisted warnings, expired or unjustified exceptions and malformed reports', async () => {

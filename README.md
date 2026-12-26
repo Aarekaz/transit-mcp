@@ -13,7 +13,7 @@ It covers:
 Nearly 100,000 requests served in the last 7 days.
 
 [![MCP](https://img.shields.io/badge/MCP-2026--07--28-blue)](https://modelcontextprotocol.io)
-[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.1.0-0f766e)](CHANGELOG.md)
+[![Transit MCP](https://img.shields.io/badge/Transit_MCP-6.2.0-0f766e)](CHANGELOG.md)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange)](https://workers.cloudflare.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
@@ -57,6 +57,8 @@ codex mcp add transit-mcp https://transitmcp.com/mcp
 
 ### Agent skill
 
+Modern hosts can discover the rider skill through `skills/list`, inspect `skills/get` and read `skill://transit-mcp/SKILL.md`. The [rider workflow guide](docs/rider-workflows.md) covers the Apps trip board, public Server Card, opt-in change events and verification.
+
 [`skills/transit-mcp/SKILL.md`](skills/transit-mcp/SKILL.md) teaches an agent which tool answers which question, how to handle a name that means several places, and how to keep a rider posted by rechecking a planned trip before they leave. Install it with your agent's skills tool (for example `npx skills add Aarekaz/transit-mcp`) or copy the file into its skills folder.
 
 `POST /mcp` is the recommended stateless Streamable HTTP endpoint. `POST` and `OPTIONS /sse` are a compatibility alias; legacy GET SSE, DELETE, session-message URLs, and slash variants return `405`.
@@ -67,11 +69,11 @@ This checkout registers 18 MCP tools: the 13 compatible DC/NYC tools plus five g
 
 All three regions serve the five global tools. Here's what they do:
 
-- `plan_trip` plans trips between stations, or from map coordinates with short walks, using the published timetables and live predictions. In New York and DC it searches the rail network on its own. Anywhere, including the SF Bay Area and buses, you can name the lines to ride in `routes` (up to four) and it finds the real trips, stops, transfers and walks on them. When it can't search on its own it says why and returns `routeHints`: the lines near each end and the ones that serve both. Every itinerary is checked by an independent validator and comes with plain `steps` a rider can follow.
-- Place names go in as the rider says them. A name for one place (Penn Station, SFO, two stations across the street) covers all its stations. A name for different places ("Broadway") gets the best trip from each in `plan_trip`, labelled in `reading` and explained in `notice`, and a question to ask in the other tools. No tool shows the user a form.
+- `plan_trip` plans trips between stations, or from map coordinates with short walks, using the published timetables and live predictions. In New York and DC it searches the rail network on its own. Anywhere, including the SF Bay Area and buses, you can name the lines to ride in `routes` (up to four) and it finds the real trips, stops, transfers and walks on them. Use `arriveBy` for a deadline, or `departAt` for a start time. Each boarding includes its time margin and any shared rides. Only retry with `routes` when `nextAction` is `retry_with_routes`. Every itinerary is checked by an independent validator and comes with plain `steps` a rider can follow.
+- Place names go in as the rider says them. A name for one place (Penn Station, SFO, two stations across the street) covers all its stations. A name for different places ("Broadway") gets the best trip from each in `plan_trip`, labelled in `reading` and explained in `notice`, and a question to ask in the other tools. For trip recovery, hosts with form support can ask where the rider is.
 - `get_departures` with `toStop` answers "next train from A to B": only trips that go on to that stop, each with its arrival time there.
 - `get_departures` merges the timetable with live trip updates. In NYC that includes rerouted trains and trains missing from the timetable, which are marked as observed rather than dropped. You can pass a station name directly; a station complex such as Times Sq-42 St or 14 St-Union Sq counts as one place and lists departures from every line in it, and genuinely different stations with the same name come back as choices.
-- `get_service_status` returns the agencies' own alerts for a city, line, station, or trip, plus elevator and escalator outages there: whether each is on the step-free path, whether a backup elevator exists, and MTA's suggested way around.
+- `get_service_status` returns the agencies' own alerts for a city, line, station, or trip, plus elevator and escalator outages there: whether each is on the step-free path, whether a backup elevator exists, and MTA's suggested way around. It also checks the remaining legs of a selected itinerary or compact `recheckRef` using confirmed progress. Request `recover: true` for one constrained alternative after a missed ride.
 - `plan_trip` with `accessibility: "step_free"` plans journeys that only board, alight and change where the platform is reachable without stairs, and avoids stations cut off by a current elevator outage. Station access comes from WMATA's GTFS and MTA's station list (including stations accessible in one direction only); if the live elevator report is missing or stale, it says so instead of guessing.
 - `find_transit` resolves stations, stops, routes and train IDs. Stations rank ahead of street stops and rail ahead of bus, each candidate says what it is (station, platform or street stop, modes, lines), and a few reviewed place names work, such as SFO, Union Square, Penn Station, Grand Central and Dulles.
 - Names work the way people type them: "King Street" finds King St-Old Town, "42nd Street Times Square" finds Times Sq-42 St, and misspellings like "Crystl Cty" still land. DC stations also answer to WMATA's published names ("Chinatown", "Convention Center", "Adams Morgan"). Without a region, a name is searched in every region; `find_transit` with no arguments lists the regions and what each supports. When nothing matches, you get `suggestions`, the closest names, which are never treated as a match.
@@ -84,14 +86,14 @@ Timetables are rebuilt at the edge when WMATA or MTA publish tables that actuall
 
 ### Honest limits
 
-- Late at night, when nothing runs within walking distance, `plan_trip` finds nothing and hands back `routeHints` instead.
+- A search is bounded by time, walking, changes and available data. A deadline result is the latest departure found within those bounds.
 - NYC trains between stations have no coordinates; MTA reports stations, not GPS.
 - The first call after a quiet spell can take several seconds while the timetable loads.
 - The 13 original tools are still here and unchanged for older clients.
 
 It also provides four `transit://` URI templates (stations, routes, incidents, and versioned entities) and three canned prompts (`service-briefing`, `commute-planner`, and `accessibility-check`). Use `plan_trip` for journeys; do not assemble routes from departure boards. Global results distinguish `realtime`, `scheduled_only`, and `unavailable`, with source timestamps, versions, reasons, attribution, and a JSON text fallback.
 
-An Apps-capable host can render the Transit Board resource for the 13 DC and NYC tools. See [the Apps verification record](docs/mcp-apps-verification.md).
+An Apps-capable host can render the Transit Board resource for the 13 DC and NYC tools and compare journeys returned by `plan_trip`. See [the Apps verification record](docs/mcp-apps-verification.md).
 
 ## Runtime and safety boundaries
 
@@ -104,7 +106,7 @@ An Apps-capable host can render the Transit Board resource for the 13 DC and NYC
 
 ## Deploy your own
 
-Client access is anonymous. A self-hosted Worker still needs its own WMATA and 511 SF Bay API keys plus a stable `MCP_REQUEST_STATE_KEY` of at least 32 bytes for signed MRTR state.
+Client access is anonymous. A self-hosted Worker still needs its own WMATA and 511 SF Bay API keys plus a stable `MCP_REQUEST_STATE_KEY` of at least 32 bytes for signed MRTR state and private trip rechecks. Rotating the key expires existing references.
 
 ```bash
 bun install --frozen-lockfile
@@ -125,7 +127,7 @@ node node_modules/wrangler/bin/wrangler.js deploy --env preview --dry-run --outd
 
 ## Verification
 
-Run `bun run build && bun run test && bun run test:apps`. The conformance runner starts and stops its own isolated local Worker, uses the installed pinned referee, and gates a frozen product profile with mapped real tests. The full official score is reported separately and is not a product-profile pass:
+Run `bun run build && bun run test && bun run test:apps`. The pinned conformance runner starts two isolated local Workers. One includes the prescribed diagnostic tools, prompts and resources and must pass every required scenario. The other runs the public catalog unchanged. It reports the raw missing fixtures separately and checks real transit behavior against the frozen product profile. Run both with
 
 ```bash
 ./scripts/run-conformance.sh

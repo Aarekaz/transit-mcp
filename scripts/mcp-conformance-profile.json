@@ -2,6 +2,19 @@
   "profile": "transit-mcp-2026-07-28-v2",
   "refereeSha256": "a10085d0cfc9dd9192cc227f0f4dd6f1af9a94f6a0d3e30af08d4a0bcf268aae",
   "inventoryPolicy": "Complete 112-record inventory for the fixed product capability/absent-diagnostic branches. Conditional branches changing the emitted check set require explicit profile review; no inferred omissions. The repeated meta-invalid ID is unique by details.fieldIssue. WARNING/INFO are allowed only at explicitly enumerated checks.",
+  "diagnosticFollowups": {
+    "input-required-result-basic-elicitation": ["sep-2322-elicitation-complete"],
+    "input-required-result-basic-sampling": ["sep-2322-sampling-complete"],
+    "input-required-result-basic-list-roots": ["sep-2322-list-roots-complete"],
+    "input-required-result-request-state": ["sep-2322-request-state-complete"],
+    "input-required-result-multiple-input-requests": ["sep-2322-multiple-inputs-complete"],
+    "input-required-result-multi-round": ["sep-2322-multi-round-r2", "sep-2322-multi-round-r3"],
+    "input-required-result-non-tool-request": ["sep-2322-non-tool-complete"]
+  },
+  "diagnosticWarnings": [
+    "sep-2575-server-sends-prompts-list-changed-on-subscription",
+    "sep-2575-server-sends-tools-list-changed-on-subscription"
+  ],
   "requiredChecks": {
     "server-stateless": [
       {

@@ -9,9 +9,11 @@ import {
   renderStationSearch,
   renderStationTransfers,
 } from './renderers/stations';
+import { renderTripPlan } from './renderers/trip';
+import type { CheckTrip } from './trip';
 import { renderBusPositions, renderTrainPositions } from './renderers/vehicles';
 
-function renderModel(model: TransitRenderModel): HTMLElement {
+function renderModel(model: TransitRenderModel, checkTrip?: CheckTrip): HTMLElement {
   switch (model.kind) {
     case 'rail-arrivals':
       return renderRailArrivals(model);
@@ -39,6 +41,8 @@ function renderModel(model: TransitRenderModel): HTMLElement {
       return renderTrainPositions(model);
     case 'route-detail':
       return renderRouteDetail(model);
+    case 'trip-plan':
+      return renderTripPlan(model.plan, checkTrip);
   }
 }
 
@@ -68,6 +72,7 @@ export function renderToolResult(
   container: HTMLElement,
   toolName: string,
   structuredContent: unknown,
+  checkTrip?: CheckTrip,
 ): boolean {
   clear(container);
   container.setAttribute('aria-busy', 'false');
@@ -81,6 +86,6 @@ export function renderToolResult(
     container.append(unsupportedResult(result.viewLabel));
     return false;
   }
-  container.append(renderModel(result.model));
+  container.append(renderModel(result.model, checkTrip));
   return true;
 }

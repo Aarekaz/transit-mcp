@@ -3,6 +3,7 @@ import { loadConfig } from './config';
 import { getServerInfo } from './server-info';
 import type { Env } from './types';
 import { canaryHealthResponse } from './canary';
+import { scheduleHealth } from './transit/schedule-readiness';
 
 const OPENAI_APPS_CHALLENGE = 'A4dphR5uRWU44rm5ytkVkwHt8wj3aJmxoRja8nLMnsg';
 
@@ -15,10 +16,13 @@ export async function handlePublicRequest(
   const { pathname } = new URL(request.url);
 
   if (pathname === '/info' && request.method === 'GET') {
-    return new Response(JSON.stringify(getServerInfo(config.mcp.publicOrigin), null, 2), {
+    const now = Date.now();
+    const info = getServerInfo(config.mcp.publicOrigin, new Date(now).toISOString(), env);
+    return new Response(JSON.stringify({ ...info, schedules: await scheduleHealth(env, now) }, null, 2), {
       headers: {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
       },
     });
   }

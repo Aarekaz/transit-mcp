@@ -400,6 +400,16 @@ async function mountScenario(
       name: calledTool,
       ...(calledArguments === undefined ? {} : { arguments: calledArguments }),
     });
+    if (toolName === 'plan_trip' && calledTool === 'get_service_status') {
+      if (calledArguments?.recheckRef === 'compact-bus') return { content: [], isError: true };
+      return {
+        content: [],
+        structuredContent: {
+          status: 'realtime', asOf: '2026-06-15T12:08:00Z',
+          recheck: { outcome: 'valid', nextAction: 'continue', arrivalTime: '2026-06-15T08:14:00-04:00', reasons: [] },
+        },
+      };
+    }
     if (!isToolName(calledTool)) {
       unexpectedProtocol.push(`tools/call:${calledTool}`);
       return {

@@ -77,3 +77,20 @@ describe('frozen product conformance classification', () => {
     expect(scoreProductConformance(profile, successWithoutFollowups, []).passed).toBe(false);
   });
 });
+
+it('requires every follow-up round and accepts no product diagnostic failure on the fixture Worker', async () => {
+  const { scoreDiagnosticConformance } = await import('../../scripts/run-conformance.mjs');
+  const scenario = 'input-required-result-multi-round';
+  const profile = {
+    requiredChecks: { [scenario]: [{ id: 'r1', statuses: ['FAILURE'] }] },
+    diagnosticFollowups: { [scenario]: ['r2', 'r3'] }, diagnosticWarnings: [],
+  };
+  const checks = ['r1', 'r2', 'r3'].map(id => wireCheck(id, 'SUCCESS', { scenario }));
+  expect(scoreDiagnosticConformance(profile, checks).passed).toBe(true);
+  for (const mutation of [
+    checks.slice(0, 1),
+    [wireCheck('r1', 'FAILURE', { scenario, errorMessage: 'Missing tool' }), ...checks.slice(1)],
+    [checks[0], checks[1], checks[1]],
+    [...checks.slice(0, 2), wireCheck('r3', 'WARNING', { scenario, errorMessage: 'No response' })],
+  ]) expect(scoreDiagnosticConformance(profile, mutation).passed).toBe(false);
+});

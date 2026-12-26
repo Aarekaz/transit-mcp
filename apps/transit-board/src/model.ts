@@ -1,3 +1,5 @@
+import { tripPlan, type TripPlan } from './trip';
+
 export const SUPPORTED_TOOL_NAMES = [
   'get_station_predictions',
   'search_stations',
@@ -12,6 +14,7 @@ export const SUPPORTED_TOOL_NAMES = [
   'get_bus_positions',
   'get_train_positions',
   'get_route_info',
+  'plan_trip',
 ] as const;
 
 export type SupportedToolName = (typeof SUPPORTED_TOOL_NAMES)[number];
@@ -238,7 +241,8 @@ export type TransitRenderModel =
   | BusStopsModel
   | BusPositionsModel
   | TrainPositionsModel
-  | RouteDetailModel;
+  | RouteDetailModel
+  | { kind: 'trip-plan'; plan: TripPlan };
 
 export type NarrowResult =
   | { ok: true; model: TransitRenderModel }
@@ -919,5 +923,9 @@ export function narrowToolResult(toolName: SupportedToolName, value: unknown): N
       return narrowTrainPositions(value);
     case 'get_route_info':
       return narrowRouteDetail(value);
+    case 'plan_trip': {
+      const plan = tripPlan.safeParse(value);
+      return plan.success ? { ok: true, model: { kind: 'trip-plan', plan: plan.data } } : malformed('trip');
+    }
   }
 }

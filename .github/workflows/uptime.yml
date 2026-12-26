@@ -29,13 +29,28 @@ jobs:
           probe() {
             local failed=()
             mcp() {
-              curl -sS --max-time "$2" -A 'transit-mcp-uptime' "$ORIGIN/mcp" \
+              curl -fsS --max-time "$2" -A 'transit-mcp-uptime' "$ORIGIN/mcp" \
                 -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-                -H 'mcp-protocol-version: 2025-06-18' -d "$1"
+                -H 'mcp-protocol-version: 2025-06-18' -d "$1" \
+                | sed -n -e '/^{/p' -e 's/^data: *//p' | jq -e "$3" >/dev/null
             }
-            mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' 15 | grep -q '"find_transit"' || failed+=("tools/list")
-            mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"find_transit","arguments":{"query":"Times Sq-42 St"}}}' 30 \
-              | grep -q '"structuredContent"' || failed+=("find_transit")
+            mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' 15 \
+              'any(.result.tools[]?; .name == "find_transit")' || failed+=("tools/list")
+            mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"find_transit","arguments":{"query":"Times Sq-42 St","coverage":"nyc"}}}' 30 \
+              '(.result.isError != true) and any(.result.structuredContent.candidates[]?; .kind == "stop" and .coverage == "nyc")' || failed+=("find_transit")
+            # Check published service dates even between tool probes. A schedule
+            # ending today or tomorrow needs attention while it still works.
+            local health
+            if ! health=$(curl -sS --max-time 15 "$ORIGIN/health/deep") || ! jq -e '(.schedules.ok | type) == "boolean"' <<< "$health" >/dev/null; then
+              failed+=("health/deep")
+            else
+              jq -e '.schedules.expiring == false' <<< "$health" >/dev/null || failed+=("schedule-expiring")
+              if ! jq -e '.schedules.ok' <<< "$health" >/dev/null; then
+                failed+=("schedule-unavailable")
+              elif ! jq -e '.ok' <<< "$health" >/dev/null; then
+                failed+=("canary")
+              fi
+            fi
             [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$ORIGIN/")" = 200 ] || failed+=("homepage")
             [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -r 0-1 "$ORIGIN/og-video.mp4")" = 206 ] || failed+=("og-video range")
             echo "${failed[*]}"
@@ -54,7 +69,7 @@ jobs:
         run: |
           gh label create outage --color B60205 --description 'Production probe failing' 2>/dev/null || true
           open=$(gh issue list --label outage --state open --json number,updatedAt --jq '.[0] // empty | "\(.number) \(.updatedAt)"')
-          body="Failing: \`${{ steps.probe.outputs.failed }}\` at $(date -u +%FT%TZ) ([run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}))."
+          body="Failing: \`${{ steps.probe.outputs.failed }}\` at $(date -u +%FT%TZ) ([run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})). [Check affected feeds and dates]($ORIGIN/health/deep)."
           if [ -z "$open" ]; then
             gh issue create --label outage --title "Production probe failing: ${{ steps.probe.outputs.failed }}" --body "$body"
           elif [ $(( $(date -u +%s) - $(date -u -d "${open#* }" +%s) )) -ge 3600 ]; then

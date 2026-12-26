@@ -35,4 +35,5 @@ export type LegacyStationRequestState = {
   candidateIds: string[];
 };
 
-export type MetroRequestState = LegacyStationRequestState;
+export type MetroRequestState = LegacyStationRequestState |
+  { phase: 'progress'; tool: 'get_service_status'; digest: string };

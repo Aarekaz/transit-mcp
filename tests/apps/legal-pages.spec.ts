@@ -12,7 +12,7 @@ const pages = [
     slug: 'privacy',
     heading: 'Privacy',
     content: [/without creating an account/i, /WMATA/i, /MTA/i, /does not sell/i],
-    lastUpdated: { datetime: '2026-10-20', text: 'October 20, 2026' },
+    lastUpdated: { datetime: '2026-12-26', text: 'December 26, 2026' },
   },
   {
     slug: 'terms',
@@ -43,6 +43,8 @@ const internalRouteExpectations = {
   '/privacy/': { contentType: 'text/html', body: /Privacy, in plain language/i },
   '/terms/': { contentType: 'text/html', body: /Terms of Use/i },
   '/support/': { contentType: 'text/html', body: /<h1>Support<\/h1>/i },
+  '/skills/transit-mcp/SKILL.md': { contentType: 'application/agent-skills+md', body: /^---\nname: transit-mcp\n/ },
+  '/.well-known/ai-catalog.json': { contentType: 'application/ai-catalog+json', body: /application\/mcp-server-card\+json/ },
   '/info': { contentType: 'application/json', body: /"name":\s*"Transit MCP"/i },
 } as const;
 

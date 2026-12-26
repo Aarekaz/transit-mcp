@@ -20,7 +20,7 @@ export const EXPECTED_CATALOG_TOOL_NAMES = [...EXPECTED_TOOL_NAMES, ...EXPECTED_
 export const EXPECTED_SERVER_INFO = {
   name: 'transit-mcp',
   title: 'Transit MCP',
-  version: '6.1.0',
+  version: '6.2.0',
   description:
     'Trips, departures, alerts and vehicles for NYC, DC and the SF Bay Area.',
   websiteUrl: 'https://transitmcp.com',
@@ -176,7 +176,7 @@ export const EXPECTED_PROMPT_CONTRACTS = {
   },
   'commute-planner': {
     title: 'Commute planner',
-    description: 'Check planning availability for a commute; return a verified journey where supported or scoped station and service lookups.',
+    description: 'Plan a commute and report the tightest boarding, access limits and freshness.',
     arguments: [
       { name: 'city', required: true },
       { name: 'fromStation', description: 'Origin station name', required: true },
@@ -188,7 +188,7 @@ export const EXPECTED_PROMPT_CONTRACTS = {
         fromStation: 'Times Square',
         toStation: 'Jay St',
       },
-      text: 'Use find_transit with query "nyc" to inspect coverage. Only if coverage is available and its planning capability is true, use plan_trip with coverage "nyc", origin {query: "Times Square"} and destination {query: "Jay St"}. Report the verified itinerary and its status. Otherwise explain that journey planning is unavailable; use search_stations, get_station_predictions and get_incidents for station departures and service questions. These legacy tools do not provide a full journey planner. Never construct, extend or repair journeys from departures or station predictions.',
+      text: 'Call plan_trip directly with {"coverage":"nyc","origin":{"query":"Times Square"},"destination":{"query":"Jay St"}}. Explain the tightest boarding and whether times are scheduled or realtime. Follow nextAction and stop on an expired timetable. Never construct journeys from predictions. For separate DC or NYC lookups get_station_predictions and get_incidents do not provide a full journey planner.',
     }],
   },
   'accessibility-check': {

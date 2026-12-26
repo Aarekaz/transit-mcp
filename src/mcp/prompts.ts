@@ -32,9 +32,9 @@ export function registerPrompts(server: McpServer): void {
     'commute-planner',
     {
       title: 'Commute planner',
-      description: 'Check planning availability for a commute; return a verified journey where supported or scoped station and service lookups.',
+      description: 'Plan a commute and report the tightest boarding, access limits and freshness.',
       argsSchema: z.object({
-        city: z.enum(['dc', 'nyc']),
+        city: z.enum(['dc', 'nyc', 'sfbay']),
         fromStation: z.string().describe('Origin station name'),
         toStation: z.string().describe('Destination station name'),
       }),
@@ -44,7 +44,7 @@ export function registerPrompts(server: McpServer): void {
         role: 'user',
         content: {
           type: 'text',
-          text: `Use find_transit with query "${city}" to inspect coverage. Only if coverage is available and its planning capability is true, use plan_trip with coverage "${city}", origin {query: "${fromStation}"} and destination {query: "${toStation}"}. Report the verified itinerary and its status. Otherwise explain that journey planning is unavailable; use search_stations, get_station_predictions and get_incidents for station departures and service questions. These legacy tools do not provide a full journey planner. Never construct, extend or repair journeys from departures or station predictions.`,
+          text: `Call plan_trip directly with ${JSON.stringify({ coverage: city, origin: { query: fromStation }, destination: { query: toStation } })}. Explain the tightest boarding and whether times are scheduled or realtime. Follow nextAction and stop on an expired timetable. Never construct journeys from predictions. For separate DC or NYC lookups get_station_predictions and get_incidents do not provide a full journey planner.`,
         },
       }],
     }),

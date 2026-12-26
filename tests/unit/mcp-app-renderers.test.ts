@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { PLAN_FIXTURE } from '../apps/fixtures';
 import { EXPECTED_TOOL_CONTRACTS, EXPECTED_TOOL_NAMES } from '../fixtures/mcp-contracts';
 import { SUPPORTED_TOOL_NAMES as SUPPORTED_RENDERER_NAMES } from '../../apps/transit-board/src/model';
 import { renderToolResult } from '../../apps/transit-board/src/render';
@@ -613,9 +614,45 @@ describe('Transit Board vehicle renderers', () => {
   });
 });
 
+describe('Transit Board trip options', () => {
+  it('shows local dates across midnight and keeps ambiguous names inert without a host', () => {
+    const second = PLAN_FIXTURE.options[1]!;
+    const departureTime = '2026-06-15T23:55:00-04:00';
+    const arrivalTime = '2026-06-16T00:10:00-04:00';
+    const container = mountResult('plan_trip', {
+      ...PLAN_FIXTURE, options: [{
+        ...second, departureTime, arrivalTime, reading: { destination: '<img src=x>' },
+        steps: [{ ...second.steps[0], departureTime, arrivalTime }],
+        boardings: [{ ...second.boardings[0], boardBy: departureTime }],
+      }],
+    });
+    expect(container.textContent).toContain('23:55 → Jun 16 00:10');
+    expect(container.textContent).toContain('Union Station → <img src=x>');
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toContain('Sibley Hospital');
+    expect(container.textContent).toContain('Trip check unavailable here');
+  });
+
+  it('distinguishes unconfirmed line suggestions from actual itineraries', () => {
+    const container = mountResult('plan_trip', {
+      ...PLAN_FIXTURE, options: [], reasons: ['PLANNING_UNAVAILABLE'], nextAction: 'retry_with_routes',
+      routeHints: { direct: [{ name: 'Red' }] },
+    });
+    expect(container.textContent).toContain('No verified trip found');
+    expect(container.textContent).toContain('Red. Departures are unconfirmed');
+    expect(container.querySelector('button')).toBeNull();
+    const expired = mountResult('plan_trip', {
+      ...PLAN_FIXTURE, options: [], reasons: ['SCHEDULE_EXPIRED'], nextAction: 'stop',
+      routeHints: { direct: [{ name: 'Red' }] },
+    });
+    expect(expired.textContent).toContain('schedule has expired');
+    expect(expired.textContent).not.toContain('Ask to check');
+  });
+});
+
 describe('Transit Board rendering boundary', () => {
-  it('supports exactly the canonical thirteen tool names in wire order', () => {
-    expect(SUPPORTED_RENDERER_NAMES).toEqual(EXPECTED_TOOL_NAMES);
+  it('retains every compatibility tool alongside the global planner', () => {
+    expect(SUPPORTED_RENDERER_NAMES).toEqual([...EXPECTED_TOOL_NAMES, 'plan_trip']);
   });
 
   it.each(EXPECTED_TOOL_NAMES)(

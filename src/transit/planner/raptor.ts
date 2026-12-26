@@ -1,3 +1,4 @@
+import { readyAt } from './boarding';
 import { formatTripInstanceRef, parseTransitRef, type TransitRef } from '../core/refs';
 import type { VerificationReason } from '../core/results';
 import type { NormalizedStopUpdate } from '../gtfs/realtime/decode';
@@ -12,7 +13,7 @@ interface Instance {
   shard: ScheduleShard; trip: ScheduleTrip; date: string; timezone: string; origin: number; start: number;
   ref: TransitLeg['tripInstanceRef']; shift: number; updates: Map<number, NormalizedStopUpdate>;
 }
-interface Label { stop: TransitRef; time: number; walking: number; boardings: number; legs: ItineraryLeg[]; last?: TransitLeg;
+interface Label { leaveBy?: number; stop: TransitRef; time: number; walking: number; boardings: number; legs: ItineraryLeg[]; last?: TransitLeg;
   /** Interned ids of the leg sequence and of its transit legs: equal ids, equal sequences. */
   signature?: number; transitKey?: number }
 export interface RouterOutput { candidates: Itinerary[]; reasons: VerificationReason[]; rounds: number; estimatedWorkingSetBytes: number }
@@ -72,7 +73,7 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
   // that references each one. Charging per-row copies refused every NYC rush-hour plan.
   const realtimeBytes = realtime.length * 128;
   if (baseBytes + realtimeBytes >= ROUTER_BUDGET_BYTES) throw new Error('Planner working-set budget exceeded; dedicated Durable Object required');
-  const begin = parseInstant(query.departAt), end = begin + (query.windowSeconds ?? 7200) * 1000;
+  const begin = parseInstant(query.departAt), end = Math.min(begin + (query.windowSeconds ?? 7200) * 1000, query.arriveBy ? parseInstant(query.arriveBy) : Infinity);
   const maxWalk = Math.min(800, query.maxWalkMetres ?? 800), maxTransfers = query.maxTransfers ?? 3;
   const stops = new Map<TransitRef, ScheduleStop>();
   const transfers: ScheduleTransfer[] = [], pathways: ScheduleShard['pathways'] = [];
@@ -272,10 +273,13 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
   const arrivals = new Map<number, number>();
   let cutoff = Infinity; // Recomputed only when a journey finishes, never per check.
   const arrived = (label: Label) => {
+    // Later departures can still improve a deadline search even after three arrivals.
+    if (query.arriveBy) return;
     const key = label.signature!; arrivals.set(key, Math.min(arrivals.get(key) ?? Infinity, label.time));
     if (arrivals.size >= PARETO_ALTERNATIVES) cutoff = [...arrivals.values()].sort((a, b) => a - b)[PARETO_ALTERNATIVES - 1]!;
   };
   const dominated = (label: Label) => label.time > cutoff || (bags.get(label.stop) ?? []).filter(other =>
+    (!query.arriveBy || (other.leaveBy ?? -Infinity) >= (label.leaveBy ?? -Infinity)) &&
     other.time <= label.time && other.boardings <= label.boardings && other.walking <= label.walking).length >= PARETO_ALTERNATIVES;
   function retain(label: Label): Label {
     const bag = bags.get(label.stop) ?? []; bag.push(label); bags.set(label.stop, bag);
@@ -338,6 +342,7 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
       if (!states.get(stateKey(label))?.includes(label)) continue;
       const edges: WalkLeg[] = [];
       for (const path of pathwaysFrom.get(label.stop) ?? []) {
+        if (query.stepFree && (path.mode === 2 || path.mode === 4 || path.stairCount)) continue;
         const to = path.fromStopRef === label.stop ? path.toStopRef : path.bidirectional && path.toStopRef === label.stop ? path.fromStopRef : undefined;
         if (!to) continue;
         const metres = Math.ceil(path.lengthMetres ?? distance(label.stop, to, stops));
@@ -350,7 +355,7 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
         if (metres > maxWalk - label.walking) continue;
         // Prune on numbers before formatting any leg text.
         const time = label.time + Math.ceil(metres / 1.25) * 1000;
-        if (time > end || dominated({ stop: ref, time, walking: label.walking + metres, boardings: label.boardings, legs: [] })) continue;
+        if (time > end || dominated({ stop: ref, time, walking: label.walking + metres, boardings: label.boardings, leaveBy: label.leaveBy, legs: [] })) continue;
         edges.push(makeWalk(label.stop, ref, label.time, metres));
       }
       // A walk never returns to a stop it has passed since the last ride: a loop between
@@ -437,14 +442,16 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
           const boardings = label.boardings + (continuation ? 0 : 1);
           if (boardings !== round) continue;
           const minimum = Math.max(0, ...rules.map(rule => rule.minTransferSeconds ?? 0));
-          if (previous && departure - Date.parse(previous.arrivalTime) < minimum * 1000) continue;
+          const buffer = continuation ? 0 : query.boardingBufferSeconds ?? 0;
+          if (departure < readyAt(label.time, previous && Date.parse(previous.arrivalTime), minimum, buffer)) continue;
+          const leaveBy = label.leaveBy ?? (departure - (label.time - begin) - buffer * 1000);
           for (let alight = board + 1; alight < calls.length; alight++) {
             const dest = calls[alight]!, arrival = timeAt(instance, alight, 'arrival');
             if (arrival === null || arrival < departure || arrival > end || instance.updates.get(dest.sequence)?.status === 'skipped') continue;
             if (dest.dropOffType !== 0 && alight !== calls.length - 1) continue;
             if (stepFree && !stepFree.usableStopRefs.has(dest.stopRef)) continue;
             // Prune on numbers before formatting any leg text.
-            if (dominated({ stop: dest.stopRef, time: arrival, walking: label.walking, boardings, legs: [] })) continue;
+            if (dominated({ stop: dest.stopRef, time: arrival, leaveBy, walking: label.walking, boardings, legs: [] })) continue;
             const predicted = instance.updates.get(call.sequence)?.status === 'realtime' && instance.updates.get(call.sequence)?.departureTimeSeconds !== undefined ||
               instance.updates.get(dest.sequence)?.status === 'realtime' && instance.updates.get(dest.sequence)?.arrivalTimeSeconds !== undefined;
             const leg: TransitLeg = { kind: 'transit', from: call.stopRef, to: dest.stopRef, tripRef: instance.trip.ref, tripInstanceRef: instance.ref,
@@ -453,8 +460,8 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
               scheduledDepartureTime: iso(instance.origin + (call.departureSeconds! + instance.shift) * 1000, instance.timezone),
               scheduledArrivalTime: iso(instance.origin + (dest.arrivalSeconds! + instance.shift) * 1000, instance.timezone),
               departureTime: iso(departure, instance.timezone), arrivalTime: iso(arrival, instance.timezone), status: predicted ? 'realtime' : 'scheduled_only',
-              ...(predicted ? { realtimeTimestampSeconds: realtimeTimestamp } : {}), scheduleVersion: instance.shard.source.sha256, continuation };
-            const candidate: Label = { stop: dest.stopRef, time: arrival, walking: label.walking, boardings, legs: [...label.legs, leg], last: leg };
+              ...(predicted ? { realtimeTimestampSeconds: realtimeTimestamp } : {}), scheduleVersion: instance.shard.source.sha256, continuation, ...(minimum ? { minimumTransferSeconds: minimum } : {}) };
+            const candidate: Label = { stop: dest.stopRef, time: arrival, leaveBy, walking: label.walking, boardings, legs: [...label.legs, leg], last: leg };
             // Check variable string/path allocation before constructing a new
             // signature, including candidates that are later deduplicated.
             labelCharge(candidate);
@@ -477,16 +484,26 @@ export async function routeDepartAt(query: JourneyQuery, loaded: LoadedScheduleS
   }
   // The same rides reached by different walks are one journey: keep the earliest, least
   // walking, then fewest legs (no zero-length hop to a co-located platform on the way out).
-  const better = (a: Label, b: Label) => a.time - b.time || a.walking - b.walking || a.legs.length - b.legs.length;
+  const better = (a: Label, b: Label) => (query.arriveBy ? b.leaveBy! - a.leaveBy! : 0) || a.time - b.time || a.walking - b.walking || a.legs.length - b.legs.length;
   const unique = new Map<string, Label>();
   for (const label of finished) {
     const rides = signature(label.legs.filter(leg => leg.kind === 'transit')), held = unique.get(rides);
     if (!held || better(label, held) < 0) unique.set(rides, label);
   }
   const text = new Map([...unique.values()].map(label => [label, signature(label.legs)]));
-  const ordered = [...unique.values()].sort((a, b) => a.time - b.time || a.boardings - b.boardings || a.walking - b.walking || a.legs.length - b.legs.length || compare(text.get(a)!, text.get(b)!));
+  const ordered = [...unique.values()].sort((a, b) => (query.arriveBy ? b.leaveBy! - a.leaveBy! : 0) || a.time - b.time || a.boardings - b.boardings || a.walking - b.walking || a.legs.length - b.legs.length || compare(text.get(a)!, text.get(b)!));
+  // A deadline search starts at the left edge of the window. Move the access
+  // walk to the latest usable start instead of asking the rider to wait there.
+  if (query.arriveBy) for (const label of ordered) {
+    const shift = label.leaveBy! - begin;
+    if (shift <= 0 || label.legs[0]?.kind !== 'walk') continue;
+    const firstRide = label.legs.findIndex(leg => leg.kind === 'transit');
+    label.legs = label.legs.map((leg, i) => i >= firstRide ? leg : { ...leg,
+      departureTime: iso(Date.parse(leg.departureTime) + shift), arrivalTime: iso(Date.parse(leg.arrivalTime) + shift) });
+  }
   const candidates = ordered.map(label => ({
     coverageId: query.manifest.coverageId, artifactVersion, origin: query.origin, destination: query.destination, departAt: query.departAt,
+    ...(query.arriveBy ? { arriveBy: query.arriveBy } : {}), ...(query.boardingBufferSeconds ? { boardingBufferSeconds: query.boardingBufferSeconds } : {}),
     windowSeconds: query.windowSeconds ?? 7200, maxWalkMetres: maxWalk, maxTransfers, departureTime: label.legs[0]!.departureTime,
     arrivalTime: label.legs.at(-1)!.arrivalTime, walkingMetres: label.walking, transfers: label.boardings - 1,
     status: label.legs.filter(leg => leg.kind === 'transit').every(leg => leg.status === 'realtime') ? 'realtime' as const : 'scheduled_only' as const, legs: label.legs,

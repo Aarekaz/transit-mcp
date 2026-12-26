@@ -66,12 +66,11 @@ async function planJourneyUntraced(query: JourneyQuery, signal?: AbortSignal): P
     if (!check.valid) {
       reasons.add('VALIDATOR_REJECTED');
       // Why: the validator's own reasons, so a planner/validator disagreement shows in logs.
-      if (rejected.length < 3) rejected.push({ reasons: check.reasons, legFailures: check.legFailures, transferFailures: check.transferFailures,
-        legs: candidate.legs.map(leg => leg.kind === 'transit' ? `${leg.routeRef.split(':').at(-1)}@${leg.boardSequence}-${leg.alightSequence}` : `walk${Math.round(leg.distanceMetres ?? 0)}`) });
+      if (rejected.length < 3) rejected.push({ reasons: check.reasons, legFailures: check.legFailures.length, transferFailures: check.transferFailures.length });
       continue;
     }
     // Only independently proven journeys may dominate another candidate.
-    if (!candidates.some(other => Date.parse(other.arrivalTime) <= Date.parse(candidate.arrivalTime) && other.transfers <= candidate.transfers && other.walkingMetres <= candidate.walkingMetres &&
+    if (query.arriveBy || !candidates.some(other => Date.parse(other.arrivalTime) <= Date.parse(candidate.arrivalTime) && other.transfers <= candidate.transfers && other.walkingMetres <= candidate.walkingMetres &&
       (other.transfers < candidate.transfers || other.walkingMetres < candidate.walkingMetres))) candidates.push(candidate);
     if (candidates.length === 3) break;
   }

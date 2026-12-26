@@ -31,7 +31,7 @@ export interface StepRunner {
 }
 export type RefreshOutcome = { outcome: 'published' | 'unchanged' | 'superseded' | 'rejected' | 'rolled_back'; reasons?: string[]; artifactVersion?: string };
 interface DateSummary { date: string; descriptors: ArtifactManifestV2['shards']; trips: number }
-interface PublishedStats { stops: number; routes: number; trips: number; dates: Record<string, number> }
+type PublishedStats = ScanResult['stats'] & { dates: Record<string, number> };
 /** Per published version, each feed's stats. A version from before coverages held several
  * feeds stored its one feed's stats bare. */
 type VersionStats = PublishedStats | { feeds: Record<string, PublishedStats> };
@@ -87,7 +87,11 @@ export function guardRefresh(previous: PublishedStats | null, next: PublishedSta
   if (next.trips === 0 || next.stops === 0 || next.routes === 0) reasons.push('EMPTY_SCHEDULE');
   if (!previous) return reasons;
   if (next.stops < previous.stops * 0.95) reasons.push(`STOPS_DROPPED:${previous.stops}->${next.stops}`);
-  if (next.routes < previous.routes * 0.9) reasons.push(`ROUTES_DROPPED:${previous.routes}->${next.routes}`);
+  // WMATA adds a seventh route for temporary bus bridges. Its removal alone
+  // is a 14% drop. Require usable trips on every permanent rail line.
+  const shuttleEnded = previous.routes === 7 && next.routes === 6 &&
+    next.wmataRailLines?.join(',') === 'BLUE,GREEN,ORANGE,RED,SILVER,YELLOW';
+  if (!shuttleEnded && next.routes < previous.routes * 0.9) reasons.push(`ROUTES_DROPPED:${previous.routes}->${next.routes}`);
   for (const [date, trips] of Object.entries(next.dates)) {
     const before = previous.dates[date];
     if (before !== undefined && before > 0 && trips < before * 0.7) reasons.push(`SERVICE_DROPPED:${date}:${before}->${trips}`);
@@ -463,14 +467,28 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
         // instances: one that failed before the hold is never restarted on the code it ran.
         const afterHold = policy.holdUntil && !held ? `-h${policy.holdUntil.until.slice(0, 10).replaceAll('-', '')}` : '';
         const id = `refresh-${policy.coverageId}-${primary ? '' : `${policy.feedId}-`}${target.sha256.slice(0, 32)}${rewindow ? `-w${today}` : ''}${afterHold}`;
-        try {
-          await workflow.create({ id, params: { coverageId: policy.coverageId, feedId: policy.feedId, archiveSha256: target.sha256, retrievedAt: target.retrievedAt } satisfies RefreshParams });
+        const params: RefreshParams = { coverageId: policy.coverageId, feedId: policy.feedId, archiveSha256: target.sha256, retrievedAt: target.retrievedAt };
+        const start = async (id: string) => {
+          try { await workflow.create({ id, params }); }
+          catch (error) {
+            if (error instanceof Error && /exists/i.test(error.message)) return false;
+            throw error;
+          }
           console.info(JSON.stringify({ event: 'schedule_refresh_started', coverage: policy.coverageId, feed: policy.feedId, id }));
-        } catch (error) {
-          if (!(error instanceof Error && /already exists|exists/i.test(error.message))) throw error;
+          return true;
+        };
+        if (!await start(id)) {
           // One instance per archive. A run that failed (not one that is running, waiting or
           // decided not to publish) is restarted a bounded number of times.
-          const instance = await workflow.get(id), { status } = await instance.status();
+          const instance = await workflow.get(id), { status, output } = await instance.status();
+          // A guard rejection completes successfully, so reusing the same ID would
+          // lock out this archive forever. Yesterday may have fallen out of the
+          // publisher's new timetable. Re-evaluate once per day near expiry.
+          if (status === 'complete' && output && 'outcome' in output && output.outcome === 'rejected' &&
+              !rewindow && !held && windowEnd && daysBetween(today, windowEnd) <= 2) {
+            const localDay = (instant: number) => serviceDateAtInstant(instant, policy.coverage.timezone ?? 'UTC');
+            if (localDay(Date.parse(target.retrievedAt)) < localDay(now)) await start(`${id}-retry${localDay(now)}`);
+          }
           // Restarts are counted in the source state, so only for the archive it names.
           if ((status === 'errored' || status === 'terminated') && !pinned && (next.restarts ?? 0) < MAX_REFRESH_RESTARTS) {
             await instance.restart();

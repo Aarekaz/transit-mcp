@@ -1,33 +1,38 @@
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
-import { loadConfig } from './config';
+import { loadConfig, SERVER_VERSION } from './config';
 import { handleMcpRequest } from './mcp/http-handler';
 import { getCoverageMode } from './regions/manifest';
 import { formatEntityRef } from './transit/core/refs';
+import { scheduleHealth } from './transit/schedule-readiness';
 import type { Env } from './types';
 
 /** A production self-check: the same tool calls an agent makes, through the real MCP
- * handler, judged on what a rider would get. Run every other day; read at /health/deep. */
+ * handler, judged on what a rider would get. Read at /health/deep. */
 export interface CanaryCheck { name: string; ok: boolean; ms: number; detail: string }
-export interface CanaryReport { at: string; ok: boolean; checks: CanaryCheck[] }
+export interface CanaryReport { version?: string; schedulesOk?: boolean; at: string; ok: boolean; checks: CanaryCheck[] }
 interface CanaryState { latest: CanaryReport; history: { at: string; ok: boolean; failed: string[] }[] }
 
 export const CANARY_KEY = 'health/canary.json';
 /** A check slower than this fails: a rider would have given up. */
 const SLOW_MS = 30_000;
-/** Runs every other day at 14:00 UTC (10:00 in New York, 07:00 in San Francisco). */
+/** Two shared service windows, at 16:00 and 22:00 UTC, year round. */
 export function canaryDue(scheduledTime: number): boolean {
   const at = new Date(scheduledTime);
-  return Math.floor(scheduledTime / 86_400_000) % 2 === 0 && at.getUTCHours() === 14 && at.getUTCMinutes() < 5;
+  return [16, 22].includes(at.getUTCHours()) && at.getUTCMinutes() < 5;
 }
-/** After a failing report, the check runs again at the top of every hour until it passes,
- * so a recovered service reads as healthy within the hour rather than in two days. */
+/** Probe a new release and a recovered timetable on the next tick.
+ * Other failures retry hourly until the check passes. */
 export async function canaryRecheckDue(env: Env, scheduledTime: number): Promise<boolean> {
-  if (new Date(scheduledTime).getUTCMinutes() >= 5 || canaryDue(scheduledTime)) return false;
+  if (canaryDue(scheduledTime)) return false;
   const state = await env.TRANSIT_ARTIFACTS?.get(CANARY_KEY).then(object => object?.json<CanaryState>()).catch(() => undefined);
-  return state?.latest.ok === false;
+  if (!state) return false;
+  if (state.latest.version !== SERVER_VERSION) return true;
+  if (state.latest.ok) return false;
+  if (new Date(scheduledTime).getUTCMinutes() < 5) return true;
+  return state.latest.schedulesOk === false && (await scheduleHealth(env, scheduledTime)).ok;
 }
-/** A report older than this means the check itself stopped running (two days and a margin). */
-export const CANARY_STALE_SECONDS = 50 * 3600;
+/** A report older than this means the check itself stopped running (longest gap plus two hours). */
+export const CANARY_STALE_SECONDS = 20 * 3600;
 const HISTORY = 96;
 
 type Structured = Record<string, any>;
@@ -133,16 +138,17 @@ export async function runCanary(env: Env, now = Date.now()): Promise<CanaryRepor
     if (sfo && powell) {
       await check('sfbay.departures', async () => {
         const departures = await tool('get_departures', { stopRef: sfo!.ref, limit: 3 });
-        expect(departures.status !== 'unavailable' && (!service || rows(departures.departures) > 0), `no SFO departures (${departures.status})`);
+        expect(departures.status !== 'unavailable' && (!service || rows(departures.departures) > 0), `no SFO departures (${departures.status} ${departures.reasons})`);
         return `${departures.status}, ${rows(departures.departures)} rows`;
       });
-      // SF Bay plans openly now; where it cannot, it must offer route hints a guided plan can use.
+      // Hints let us exercise the guided fallback, but do not count as an open plan.
       await check('sfbay.plan', async () => {
         const open = await tool('plan_trip', { origin: { ref: sfo!.ref }, destination: { ref: powell!.ref } });
         if (rows(open.itineraries) > 0) return `${open.status}, ${rows(open.itineraries)} itineraries`;
-        routes = (open.routeHints?.direct ?? []).slice(0, 4).map((hint: Structured) => hint.ref);
-        expect(routes.length > 0 || !service, `no itinerary and no route hints (${open.reasons})`);
-        return `no open itinerary; ${routes.length} direct lines hinted`;
+        if (open.nextAction === 'retry_with_routes') routes = (open.routeHints?.direct ?? []).slice(0, 4).map((hint: Structured) => hint.ref);
+        const detail = `no open itinerary (${open.reasons}), ${routes.length} direct lines hinted`;
+        expect(!service, detail);
+        return detail;
       });
       if (routes.length) await check('sfbay.guided_plan', async () => {
         const guided = await tool('plan_trip', { origin: { ref: sfo!.ref }, destination: { ref: powell!.ref }, routes });
@@ -151,7 +157,7 @@ export async function runCanary(env: Env, now = Date.now()): Promise<CanaryRepor
       });
     }
   }
-  return { at: new Date(now).toISOString(), ok: checks.every(item => item.ok), checks };
+  return { version: SERVER_VERSION, at: new Date(now).toISOString(), ok: checks.every(item => item.ok), checks };
 }
 
 /** Runs the canary and keeps the latest report plus a short history in R2. */
@@ -165,6 +171,7 @@ export async function recordCanary(env: Env, now = Date.now(), retryAfterMs = CA
     await new Promise(resolve => setTimeout(resolve, retryAfterMs));
     report = await runCanary(env, now + retryAfterMs);
   }
+  if (!report.ok) report.schedulesOk = (await scheduleHealth(env, Date.parse(report.at))).ok;
   const previous = await env.TRANSIT_ARTIFACTS?.get(CANARY_KEY).then(object => object?.json<CanaryState>()).catch(() => undefined);
   const history = [...previous?.history ?? [], { at: report.at, ok: report.ok, failed: report.checks.filter(item => !item.ok).map(item => item.name) }].slice(-HISTORY);
   await env.TRANSIT_ARTIFACTS?.put(CANARY_KEY, JSON.stringify({ latest: report, history } satisfies CanaryState), { httpMetadata: { contentType: 'application/json' } });
@@ -173,13 +180,18 @@ export async function recordCanary(env: Env, now = Date.now(), retryAfterMs = CA
   return report;
 }
 
-/** 200 when the latest self-check passed within two days; 503 otherwise, for an uptime monitor. */
+/** The last tool probe can predate a schedule expiry. Check the published dates on
+ * every request. Expiring feeds warn while still usable, expired ones fail. */
 export async function canaryHealthResponse(env: Env, now = Date.now()): Promise<Response> {
-  const state = await env.TRANSIT_ARTIFACTS?.get(CANARY_KEY).then(object => object?.json<CanaryState>()).catch(() => undefined);
+  const [state, schedules] = await Promise.all([
+    env.TRANSIT_ARTIFACTS?.get(CANARY_KEY).then(object => object?.json<CanaryState>()).catch(() => undefined),
+    scheduleHealth(env, now),
+  ]);
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
-  if (!state) return new Response(JSON.stringify({ ok: false, reason: 'no_report' }), { status: 503, headers });
+  if (!state) return new Response(JSON.stringify({ ok: false, reason: 'no_report', schedules }), { status: 503, headers });
   const ageSeconds = Math.round((now - Date.parse(state.latest.at)) / 1000), fresh = ageSeconds <= CANARY_STALE_SECONDS;
-  const body = { ok: state.latest.ok && fresh, at: state.latest.at, ageSeconds, ...(fresh ? {} : { reason: 'stale_report' }),
+  const body = { ok: state.latest.ok && fresh && schedules.ok, version: state.latest.version, at: state.latest.at, ageSeconds, schedules,
+    ...(!fresh ? { reason: 'stale_report' } : !schedules.ok ? { reason: 'schedule_unavailable' } : {}),
     failures: state.latest.checks.filter(item => !item.ok), checks: state.latest.checks,
     recent: state.history.slice(-12).map(item => ({ at: item.at, ok: item.ok, failed: item.failed })) };
   return new Response(JSON.stringify(body, null, 2), { status: body.ok ? 200 : 503, headers });

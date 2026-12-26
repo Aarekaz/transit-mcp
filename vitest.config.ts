@@ -1,3 +1,4 @@
+import { skillMarkdown } from './tests/helpers/skill-markdown.js';
 /**
  * Vitest Configuration
  * 
@@ -15,6 +16,7 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  plugins: [skillMarkdown],
   resolve: {
     alias: {
       'cloudflare:workers': new URL('./tests/helpers/cloudflare-workers.ts', import.meta.url).pathname,

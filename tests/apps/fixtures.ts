@@ -4,11 +4,11 @@ import {
   EXPECTED_TOOL_NAMES,
 } from '../fixtures/mcp-contracts';
 
-export type ToolName = (typeof EXPECTED_TOOL_NAMES)[number];
+export type ToolName = (typeof TOOL_NAMES)[number];
 export type FixtureState = 'ready' | 'empty' | 'error' | 'hostile';
-export type VisualFamily = 'arrival' | 'service' | 'network' | 'route' | 'vehicle';
+export type VisualFamily = 'arrival' | 'service' | 'network' | 'route' | 'vehicle' | 'trip';
 
-export const TOOL_NAMES = EXPECTED_TOOL_NAMES;
+export const TOOL_NAMES = [...EXPECTED_TOOL_NAMES, 'plan_trip'] as const;
 export const HOSTILE_TEXT = '<img src="https://hostile.invalid/pixel" onerror="globalThis.hostileExecuted=true"><script>globalThis.hostileExecuted=true</script>';
 
 export const TOOL_CASES = {
@@ -77,13 +77,46 @@ export const TOOL_CASES = {
     view: 'route-detail',
     family: 'route',
   },
+  plan_trip: {
+    input: { origin: { query: 'Union Station' }, destination: { query: 'Metro Center' }, coverage: 'dc', detail: 'compact' },
+    view: 'trip-plan',
+    family: 'trip',
+  },
 } as const satisfies Record<ToolName, {
   input: Readonly<Record<string, unknown>>;
   view: string;
   family: VisualFamily;
 }>;
 
+const at = (time: string) => `2026-06-15T${time}:00-04:00`;
+export const PLAN_FIXTURE = {
+  asOf: '2026-06-15T12:00:00Z', reasons: [], status: 'realtime', attribution: [{ text: 'WMATA' }],
+  sources: [{ kind: 'trip_updates', ageSeconds: 32 }],
+  itineraries: [], outcome: 'options_found', nextAction: 'recheck_before_boarding',
+  options: [
+    {
+      departureTime: at('08:02'), arrivalTime: at('08:13'), transfers: 0,
+      walkingMetres: 100, status: 'realtime', recheckRef: 'compact-rail', leaveBy: at('08:05'),
+      steps: [
+        { kind: 'walk', fromName: 'Union Station', toName: 'Red Line platform', departureTime: at('08:02'),
+          arrivalTime: at('08:04'), minutes: 2, distanceMetres: 100, throughStation: true },
+        { kind: 'ride', routeName: 'Red', mode: 'subway', headsign: 'Shady Grove', fromName: 'Red Line platform',
+          toName: 'Metro Center', departureTime: at('08:07'), arrivalTime: at('08:13'), status: 'realtime' },
+      ],
+      boardings: [{ legIndex: 2, boardBy: at('08:07'), marginSeconds: 180, walkVerified: false, sharedWith: [] }],
+    },
+    {
+      departureTime: at('08:05'), arrivalTime: at('08:20'), transfers: 0,
+      walkingMetres: 0, status: 'scheduled_only', recheckRef: 'compact-bus', leaveBy: at('08:05'),
+      steps: [{ kind: 'ride', routeName: 'D6', mode: 'bus', headsign: 'Sibley Hospital', fromName: 'Union Station',
+        toName: 'Metro Center', departureTime: at('08:05'), arrivalTime: at('08:20'), status: 'scheduled_only' }],
+      boardings: [{ legIndex: 0, boardBy: at('08:05'), marginSeconds: 300, walkVerified: true, sharedWith: [] }],
+    },
+  ],
+};
+
 function structuredFor(toolName: ToolName): Record<string, unknown> {
+  if (toolName === 'plan_trip') return structuredClone(PLAN_FIXTURE);
   return structuredClone(
     EXPECTED_TOOL_CONTRACTS[toolName].structuredContent,
   ) as Record<string, unknown>;
@@ -92,6 +125,8 @@ function structuredFor(toolName: ToolName): Record<string, unknown> {
 function emptyStructuredFor(toolName: ToolName): Record<string, unknown> {
   const structured = structuredFor(toolName);
   switch (toolName) {
+    case 'plan_trip':
+      return { ...structured, options: [], reasons: ['ACCESSIBILITY_UNAVAILABLE'], status: 'unavailable', outcome: 'access_unverified', nextAction: 'verify_access' };
     case 'get_station_predictions':
     case 'get_bus_predictions':
       return { ...structured, predictions: [] };

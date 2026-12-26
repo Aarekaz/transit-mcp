@@ -1,5 +1,6 @@
 import type { TransitMode } from './modes';
 import { z } from 'zod';
+import { parseGtfsCsv } from './csv';
 import { sha256 } from './shards';
 import { parseServiceDate } from './time';
 import type { ValidatorEvidence } from './schema';
@@ -33,6 +34,7 @@ export async function validateMobilityDataSystemErrors(systemErrorsJson: string)
 /** Validate a caller-supplied canonical MobilityData report before any publication. */
 export async function validateMobilityDataReport(
   reportJson: string, allowlistInput: unknown, coverageId: string, today: string, unusedInputs: ReadonlySet<string> = new Set(),
+  agencyCsv?: string,
 ): Promise<Omit<ValidatorEvidence, 'systemErrorsSha256' | 'systemErrorsFormat'>> {
   let report;
   try { report = validatorReportSchema.parse(JSON.parse(reportJson)); }
@@ -66,6 +68,17 @@ export async function validateMobilityDataReport(
       // instance is visible and names one of the declared unused files.
       const files = new Set(entry.unusedInputs.map(input => input.split(':')[0]!));
       const samples = notice.sampleNotices ?? [];
+      // The validator supplies a CSV row number, not an agency ID. Only Muni's 311
+      // short code is reviewed, so verify the actual agency before accepting it.
+      if (notice.code === 'invalid_phone_number') {
+        const sample = samples[0], row = sample?.csvRowNumber;
+        const agency = agencyCsv && typeof row === 'number' && Number.isInteger(row) ? parseGtfsCsv(agencyCsv)[row - 2] : undefined;
+        if (coverageId !== 'sfbay' || !entry.unusedInputs.includes('agency.txt:agency_phone') ||
+            notice.totalNotices !== 1 || samples.length !== 1 || sample?.filename !== 'agency.txt' ||
+            sample.fieldName !== 'agency_phone' || sample.fieldValue !== '311' || agency?.agency_id !== 'SF' || agency.agency_phone !== '311') {
+          throw new Error('MobilityData validator error blocks publication');
+        }
+      }
       if (samples.some(sample => 'filename' in sample) && (samples.length !== notice.totalNotices || samples.some(sample => !files.has(String(sample.filename))))) {
         throw new Error('MobilityData validator error blocks publication');
       }

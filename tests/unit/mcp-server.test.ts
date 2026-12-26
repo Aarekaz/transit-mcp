@@ -132,11 +132,13 @@ describe('createMetroMcpServer', () => {
     expect(Object.isFrozen(meta.ui.visibility)).toBe(true);
   });
 
-  it('configures only the stable Apps extension alongside registered features', () => {
+  it('configures Apps, Skills and polling Events alongside registered features', () => {
     const { server } = createMetroMcpServer(testContext());
 
     expect(server.getCapabilities()).toEqual({
       extensions: {
+        'io.modelcontextprotocol/events': {},
+        'io.modelcontextprotocol/skills': {},
         'io.modelcontextprotocol/ui': {
           mimeTypes: [TRANSIT_BOARD_MIME],
         },

@@ -70,8 +70,8 @@ describe('MCP dependency policy', () => {
   it('pins the mutually compatible anonymous MCP stack exactly', () => {
     expect(packageJson.dependencies).toMatchObject({
       agents: '0.28.1',
-      '@modelcontextprotocol/server': '2.3.1',
-      '@modelcontextprotocol/client': '2.3.1',
+      '@modelcontextprotocol/server': '2.6.0',
+      '@modelcontextprotocol/client': '2.6.0',
       '@modelcontextprotocol/sdk': '1.30.0',
       zod: '4.4.3',
     });

@@ -1,3 +1,4 @@
+import { leaveBy } from './boarding';
 import { parseTransitRef, type TransitRef } from '../core/refs';
 import { count, phase } from '../trace';
 import type { ArtifactManifestV2, FeedIndex } from '../gtfs/static/schema';
@@ -28,6 +29,7 @@ export interface NetworkPlanQuery extends JourneyQuery {
   manifest: ArtifactManifestV2; indexes: readonly FeedIndex[];
   /** Every feed the open search may ride, buses included. */
   networkFeedIds: readonly string[];
+  onUnavailable?: (reasons: JourneyResult['reasons']) => void;
   /** Reads a compact band, or null when it has not been built yet. */
   readCompact: (key: string) => Promise<Uint8Array | null>;
   /** Predictions for a proposal's lines, when they differ from `realtime` (a bus line reads
@@ -55,7 +57,7 @@ async function planNetworkJourneyUntraced(query: NetworkPlanQuery, signal?: Abor
   const begin = parseInstant(query.departAt) / 1000, windowSeconds = query.windowSeconds ?? 7200;
   const maxWalkMetres = Math.min(800, query.maxWalkMetres ?? 800), maxTransfers = query.maxTransfers ?? 3;
   const { window, selected } = selectScheduleWindow({ manifest: query.manifest, instant: query.departAt, windowSeconds, feedIds: [...query.networkFeedIds] });
-  if (window.status === 'unavailable' || !selected.length) return null;
+  if (window.status === 'unavailable' || !selected.length) { query.onUnavailable?.(window.reasons); return null; }
   const discoveries = new Map(query.manifest.discoveries.map(descriptor => [descriptor.feedId, descriptor.sha256]));
   const keys = selected.map(item => compactKey(query.manifest.coverageId, item.descriptor.sha256, discoveries.get(item.descriptor.feedId) ?? ''));
   const loaded: (CompactBand | null)[] = new Array(selected.length).fill(null);
@@ -101,17 +103,17 @@ async function planNetworkJourneyUntraced(query: NetworkPlanQuery, signal?: Abor
       banned.add(longest.routeRef);
     }
   });
-  if (!proposals.length) return null;
+  if (!proposals.length) { query.onUnavailable?.([]); return null; }
   // Only proposals that could be returned are worth an exact search: those arriving close to
   // the best, or with fewer rides than any earlier one.
   const first = proposals.reduce((a, b) => b.arrival < a.arrival ? b : a);
   const slack = Math.max(600, (first.arrival - begin) / 4);
   const worth = proposals.sort((a, b) => a.arrival - b.arrival).filter((proposal, at, all) =>
     proposal.arrival <= first.arrival + slack || all.slice(0, at).every(other => other.rides.length > proposal.rides.length));
-  proposals.splice(0, proposals.length, ...worth);
+  if (!query.arriveBy) proposals.splice(0, proposals.length, ...worth);
   const routes = new Map(query.indexes.flatMap(index => index.routes).map(route => [route.ref, route]));
   const stopRows = new Map(query.indexes.flatMap(index => index.stops).map(stop => [stop.ref, stop]));
-  const end = Math.min(begin + windowSeconds, Math.max(...proposals.map(journey => journey.arrival)) + EXACT_SLACK_SECONDS);
+  const end = query.arriveBy ? begin + windowSeconds : Math.min(begin + windowSeconds, Math.max(...proposals.map(journey => journey.arrival)) + EXACT_SLACK_SECONDS);
   const candidates: Itinerary[] = [], reasons = new Set<JourneyResult['reasons'][number]>();
   let rounds = 0, workingSet = 0, read = 0;
   // One budget across every exact search: their filtered shards stay in the shared cache.
@@ -141,7 +143,7 @@ async function planNetworkJourneyUntraced(query: NetworkPlanQuery, signal?: Abor
     if (realtime === null) { reasons.add('REALTIME_UNAVAILABLE'); continue; }
     try {
       const result = await planJourney({ ...query, readShard, realtime, origin: endpoint(query.origin, query.originStops, proposal.rides[0]?.from), destination: endpoint(query.destination, query.destinationStops, proposal.rides.at(-1)?.to), feedIds, routeRefs,
-        agencyRefs: [...new Set([...routeRefs].map(ref => routes.get(ref)!.agencyRef))], windowSeconds: Math.max(60, Math.ceil(end - begin)), readConcurrency: 8 }, signal);
+        agencyRefs: [...new Set([...routeRefs].map(ref => routes.get(ref)!.agencyRef))], windowSeconds: Math.min(windowSeconds, Math.max(60, Math.ceil(end - begin))), readConcurrency: 8 }, signal);
       count('exactPlans');
       result.reasons.forEach(reason => reasons.add(reason));
       rounds = Math.max(rounds, result.diagnostics.rounds); workingSet = Math.max(workingSet, result.diagnostics.estimatedWorkingSetBytes);
@@ -150,6 +152,7 @@ async function planNetworkJourneyUntraced(query: NetworkPlanQuery, signal?: Abor
       candidates.push(...result.candidates);
     } catch (error) {
       if (!(error instanceof Error && error.message.startsWith('Planner working-set budget exceeded'))) throw error;
+      reasons.add('SCOPE_LIMIT_EXCEEDED');
       count('exactOverBudget');
     }
   }
@@ -161,19 +164,20 @@ async function planNetworkJourneyUntraced(query: NetworkPlanQuery, signal?: Abor
   const trips = (candidate: Itinerary) => candidate.legs.flatMap(leg => leg.kind === 'transit' ? [leg.tripInstanceRef] : []).join('|');
   const lines = (candidate: Itinerary) => candidate.legs.flatMap(leg => leg.kind === 'transit' ? [leg.routeRef] : []).join('|');
   // Equal arrivals: the later departure waits less.
-  const ordered = candidates.sort((a, b) => Date.parse(a.arrivalTime) - Date.parse(b.arrivalTime) || a.transfers - b.transfers || a.walkingMetres - b.walkingMetres ||
+  const latest = (a: Itinerary, b: Itinerary) => query.arriveBy ? leaveBy(b) - leaveBy(a) : 0;
+  const ordered = candidates.sort((a, b) => latest(a, b) || Date.parse(a.arrivalTime) - Date.parse(b.arrivalTime) || a.transfers - b.transfers || a.walkingMetres - b.walkingMetres ||
     Date.parse(b.departureTime) - Date.parse(a.departureTime));
   const unique: Itinerary[] = [], seenTrips = new Set<string>();
   for (const candidate of ordered) if (!seenTrips.has(trips(candidate))) { seenTrips.add(trips(candidate)); unique.push(candidate); }
   const dominated = (candidate: Itinerary, by: Itinerary[]) => by.some(other => Date.parse(other.arrivalTime) <= Date.parse(candidate.arrivalTime) &&
     Date.parse(other.departureTime) >= Date.parse(candidate.departureTime) && other.transfers <= candidate.transfers && other.walkingMetres <= candidate.walkingMetres &&
     (other.transfers < candidate.transfers || other.walkingMetres < candidate.walkingMetres || Date.parse(other.departureTime) > Date.parse(candidate.departureTime)));
-  const open = unique.filter(candidate => !dominated(candidate, unique));
+  const open = query.arriveBy ? unique : unique.filter(candidate => !dominated(candidate, unique));
   const kept: Itinerary[] = [];
   for (const candidate of open) if (kept.length < 3 && !kept.some(other => lines(other) === lines(candidate))) kept.push(candidate);
   for (const candidate of open) if (kept.length < 3 && !kept.includes(candidate)) kept.push(candidate);
-  kept.sort((a, b) => Date.parse(a.arrivalTime) - Date.parse(b.arrivalTime) || a.transfers - b.transfers);
-  if (!kept.length) return null;
+  kept.sort((a, b) => latest(a, b) || Date.parse(a.arrivalTime) - Date.parse(b.arrivalTime) || a.transfers - b.transfers);
+  if (!kept.length) { query.onUnavailable?.([...reasons]); return null; }
   return { status: kept.some(candidate => candidate.status === 'realtime') ? 'realtime' : 'scheduled_only', reasons: [...reasons], candidates: kept,
     diagnostics: { rounds, estimatedWorkingSetBytes: workingSet } };
 }

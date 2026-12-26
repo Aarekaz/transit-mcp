@@ -17,6 +17,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "metro-mcp",
   "main": "src/index.ts",
+  "rules": [{ "type": "Text", "globs": ["**/SKILL.md"], "fallthrough": true }],
   "compatibility_date": "2026-04-07",
   // Required: cloudflare/agents pulls node:async_hooks + node:diagnostics_channel;
   // a transitive mimetext dep needs node:path/os.

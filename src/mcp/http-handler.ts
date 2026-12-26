@@ -295,6 +295,7 @@ export async function handleMcpRequest(
   env: Env,
   config: Config = loadConfig(env),
   telemetry?: TelemetryInput,
+  createServer = createMetroMcpServer,
 ): Promise<Response> {
   const bounded = await boundedMcpPostRequest(request);
   if (bounded instanceof Response) return bounded;
@@ -325,7 +326,7 @@ export async function handleMcpRequest(
           telemetry.mcpName = bounded.headers.get('Mcp-Name') ?? undefined;
         }
       }
-      return createMetroMcpServer({
+      return createServer({
         env,
         era: sdkContext.era,
         toolRequest,

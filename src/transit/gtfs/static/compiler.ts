@@ -47,8 +47,8 @@ function activeInWindow(calendar: ServiceCalendar, window: ServiceWindow): boole
 /** Every GTFS table the compiler can read; anything else in an archive is never used. */
 export const COMPILED_TABLES = ['agency.txt', 'stops.txt', 'routes.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt', 'calendar_dates.txt',
   'feed_info.txt', 'frequencies.txt', 'transfers.txt', 'pathways.txt'] as const satisfies readonly (keyof GtfsScheduleFiles)[];
-/** Fields of compiled tables the compiler never reads: shapes are not used for routing. */
-export const UNREAD_FIELDS = ['trips.txt:shape_id', 'stop_times.txt:shape_dist_traveled'] as const;
+/** Agency phone numbers and shape data are never used for routing or display. */
+export const UNREAD_FIELDS = ['agency.txt:agency_phone', 'trips.txt:shape_id', 'stop_times.txt:shape_dist_traveled'] as const;
 /** Inputs (`file` or `file:field`) a build of these archive files provably does not use. */
 export function unusedInputs(archiveFiles: readonly string[], ignoredFields: readonly IgnorableField[] = []): Set<string> {
   const compiled = new Set<string>(COMPILED_TABLES);

@@ -6,7 +6,9 @@ import {
 import { loadConfig } from './config';
 import { recordMcpUsage } from './metrics';
 import { addSecurityHeadersAuto } from './middleware/security-headers';
+import { discoveryResponse } from './mcp/card';
 import { handleMcpRequest } from './mcp/http-handler';
+import type { createMetroMcpServer } from './mcp/server';
 import { handlePublicRequest } from './public-handler';
 import { anonymousMcpRateLimitResponse } from './rate-limit';
 import { normalizeMcpRoute } from './route-normalizer';
@@ -63,7 +65,10 @@ function withCorrelationId(response: Response, correlationId: string): Response 
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request, env: Env, ctx: ExecutionContext,
+    createServer?: typeof createMetroMcpServer,
+  ): Promise<Response> {
     const startedAt = performance.now();
     const telemetry: TelemetryInput = { correlationId: crypto.randomUUID() };
     const normalized = normalizeMcpRoute(request);
@@ -88,12 +93,12 @@ export default {
             response = await anonymousMcpRateLimitResponse(
               normalized.request,
               env.MCP_RATE_LIMITER,
-            ) ?? await requestTelemetry.run(telemetry, () => handleMcpRequest(normalized.request, env, config, telemetry));
+            ) ?? await requestTelemetry.run(telemetry, () => handleMcpRequest(normalized.request, env, config, telemetry, createServer));
           } else {
-            response = await requestTelemetry.run(telemetry, () => handleMcpRequest(normalized.request, env, config, telemetry));
+            response = await requestTelemetry.run(telemetry, () => handleMcpRequest(normalized.request, env, config, telemetry, createServer));
           }
         } else {
-          response = await handlePublicRequest(request, env, config);
+          response = discoveryResponse(request, config) ?? await handlePublicRequest(request, env, config);
         }
       }
     } catch {
@@ -127,7 +132,7 @@ export default {
     ctx.waitUntil(rollForwardSchedules(env, Date.now()));
     // The network planner's compact timetables, a bounded batch per tick.
     ctx.waitUntil(compactSchedules(env, Date.now()));
-    // Every other day: check production the way an agent uses it.
+    // Exercise the same MCP requests as a rider’s host.
     if (canaryDue(controller.scheduledTime)) ctx.waitUntil(recordCanary(env, controller.scheduledTime));
     else ctx.waitUntil(canaryRecheckDue(env, controller.scheduledTime).then(due => due ? recordCanary(env, controller.scheduledTime) : undefined));
   },

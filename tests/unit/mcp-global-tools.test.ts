@@ -98,8 +98,8 @@ describe('global transit MCP boundary', () => {
     expect(instructions).toContain('get_station_predictions'); expect(instructions).toContain('get_incidents');
     expect(instructions).toContain('DC-only'); expect(instructions).toContain('NYC-only'); expect(instructions).toContain('minutesAway');
     const prompt = (await wire(env, 'prompts/get', { name: 'commute-planner', arguments: { city: 'dc', fromStation: 'Dupont', toStation: 'DCA' } })).result.messages[0].content.text;
-    expect(prompt).toMatch(/find_transit.*dc/);
-    expect(prompt).toMatch(/only if.*available.*planning/i);
+    expect(prompt).toMatch(/plan_trip directly.*dc/);
+    expect(prompt).not.toContain('find_transit');
     expect(prompt).toContain('get_station_predictions'); expect(prompt).toContain('get_incidents');
     expect(prompt).toContain('do not provide a full journey planner');
     const catalog = (await wire(env, 'tools/list', {})).result.tools;
@@ -506,13 +506,14 @@ describe('global transit MCP boundary', () => {
     expect(result.itineraries).toBeUndefined();
     expect(result.sources).toContainEqual(expect.objectContaining({ kind: 'trip_updates', producerTimestamp: '2026-10-19T15:59:00.000Z' }));
   });
-  it.each(['off', 'dark', 'on'] as const)('keeps five global tools registered in %s mode without advertising the legacy app', async mode => {
+  it.each(['off', 'dark', 'on'] as const)('keeps five global tools in %s mode and advertises the trip board only for planning', async mode => {
     const { result } = await wire(createMockEnv({ SFBAY_MODE: mode }), 'tools/list', {});
     expect(result.tools.map((tool: any) => tool.name)).toEqual([...EXPECTED_TOOL_NAMES, ...globals]);
     for (const tool of result.tools.slice(13)) {
       expect(tool.title).toBeTruthy(); expect(tool.description.length).toBeGreaterThan(50);
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true });
-      expect(tool._meta).toBeUndefined();
+      if (tool.name === 'plan_trip') expect(tool._meta.ui.resourceUri).toBe('ui://metro-mcp/transit-board.html');
+      else expect(tool._meta).toBeUndefined();
       for (const branch of tool.inputSchema.anyOf ?? [tool.inputSchema]) expect(branch.additionalProperties).toBe(false);
       expect(tool.outputSchema.additionalProperties).toBe(false);
     }
@@ -763,4 +764,166 @@ describe('global transit MCP boundary', () => {
     const result = (await call(env, 'get_departures', { stopRef: ref('stop', 'A'), limit: 1 })).result.structuredContent;
     expect(result).toMatchObject({ status: 'realtime', departures: [{ tripInstanceRef: 'tr:sfbay:sf511:trip:VA:20261019:MDk6MDA6MDA', predictedTime: '2026-10-19T09:02:00-07:00' }] });
   });
+});
+
+describe('rider workflows', () => {
+  const trip = { origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') }, maxWalkMetres: 0 };
+  it('discovers and reads the exact installable rider skill', async () => {
+    const env = createMockEnv();
+    const listed = await wire(env, 'skills/list', {});
+    expect(listed.result?.skills).toHaveLength(1);
+    const skill = listed.result.skills[0];
+    const uri = 'skill://transit-mcp/SKILL.md';
+    expect(skill.uri).toBe(uri);
+    expect(skill.frontmatter.name).toBe('transit-mcp');
+    expect((await wire(env, 'skills/get', { uri })).result?.skill).toEqual(skill);
+    const file = (await wire(env, 'resources/read', { uri })).result.contents[0];
+    const text = (await import('node:fs')).readFileSync('skills/transit-mcp/SKILL.md', 'utf8');
+    expect(file.text).toBe(text);
+    expect(skill.resources[0].size).toBe(new TextEncoder().encode(text).length);
+    expect(skill.resources[0].digest).toBe('sha256:' + (await import('node:crypto')).createHash('sha256').update(text).digest('hex'));
+    expect((await wire(env, 'resources/read', { uri: 'skill://transit-mcp/secret' })).error).toBeDefined();
+  });
+  it('finds the latest feasible departure beyond the first three and respects a boarding reserve', async () => {
+    const input = plannerInput();
+    for (let i = 1; i <= 5; i++) {
+      input.files['trips.txt'] += `R,D,T${i},Destination,0,\n`;
+      input.files['stop_times.txt'] += `T${i},09:0${i}:00,09:0${i}:00,A,1,0,0\nT${i},09:2${i}:00,09:2${i}:00,C,2,0,0\n`;
+    }
+    const { env } = await fixture(false, input);
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+    for (const minute of [0, 2, 4, 5]) {
+      const arriveBy = at(`09:2${minute}:00`);
+      const res = (await call(env, 'plan_trip', { ...trip, arriveBy, boardingBufferSeconds: 30 })).result?.structuredContent;
+      expect(res?.outcome).toBe('options_found');
+      expect(res.itineraries[0]).toMatchObject({ arriveBy, departureTime: at(`09:0${minute}:00`), boardings: [{ legIndex: 0, marginSeconds: 30 + minute * 60, sharedWith: [] }] });
+      expect(res.itineraries.every((item: any) => Date.parse(item.arrivalTime) <= Date.parse(arriveBy))).toBe(true);
+    }
+    expect((await call(env, 'plan_trip', { ...trip, arriveBy: at('09:20:00'), boardingBufferSeconds: 61 })).result.structuredContent.itineraries).toEqual([]);
+    expect((await call(env, 'plan_trip', { ...trip, arriveBy: at('09:20:00'), departAt: at('08:59:00') })).result.isError).toBe(true);
+  });
+  it('rechecks a compact option without replaying a past boarding or accepting a modified reference', async () => {
+    const { env } = await fixture();
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+    const res = (await call(env, 'plan_trip', { ...trip, detail: 'compact' })).result?.structuredContent;
+    expect(res?.options?.[0]?.recheckRef).toBeTruthy();
+    const { recheckRef } = res.options[0];
+    expect(res.options[0].legs).toBeUndefined();
+    vi.setSystemTime(new Date(at('09:01:00')));
+    const check = async (progress: object) => (await call(env, 'get_service_status', { recheckRef, progress })).result?.structuredContent;
+    expect((await check({ stage: 'not_started' })).recheck).toMatchObject({ outcome: 'invalid', reasons: ['MISSED_CONNECTION'], nextAction: 'replan' });
+    expect((await check({ stage: 'on_board', legIndex: 0 })).journeyReasons).not.toContain('MISSED_CONNECTION');
+    expect((await call(env, 'get_service_status', { recheckRef: recheckRef + 'x' })).result.isError).toBe(true);
+    expect((await call(env, 'get_service_status', { recheckRef, progress: { stage: 'on_board', legIndex: 9 } })).result.isError).toBe(true);
+  });
+});
+
+describe('missed ride and recovery', () => {
+  const trip = { origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') }, maxWalkMetres: 0 };
+  it('recovers once after confirmed progress and never reuses the missed train', async () => {
+    const input = plannerInput();
+    input.files['trips.txt'] += 'R,D,U,Destination,0,\n';
+    input.files['stop_times.txt'] += 'U,09:03:00,09:03:00,A,1,0,0\nU,09:23:00,09:23:00,C,2,0,0\n';
+    const { env } = await fixture(false, input);
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+    const { itineraries } = (await call(env, 'plan_trip', { ...trip, routes: [ref('route', 'R')], boardingBufferSeconds: 30 })).result.structuredContent;
+    vi.setSystemTime(new Date(at('09:01:00')));
+    const args = { itinerary: itineraries[0], recover: true };
+    const manual = (await call(env, 'get_service_status', args)).result;
+    expect(manual.structuredContent.recheck).toMatchObject({ outcome: 'unknown', needsProgress: true });
+    const offered = (await call(env, 'get_service_status', args, true)).result;
+    expect(offered.resultType).toBe('input_required');
+    const reply = (action: string) => call(env, 'get_service_status', args, true, { requestState: offered.requestState,
+      inputResponses: { progress: { action, ...(action === 'accept' ? { content: { position: 'not_started' } } : {}) } } });
+    expect((await reply('decline')).result.isError).toBe(true);
+    const checked = (await reply('accept')).result.structuredContent;
+    expect(checked.recheck).toMatchObject({ outcome: 'invalid', recovery: { alternative: {
+      departureTime: at('09:03:00'), boardingBufferSeconds: 30, routes: [ref('route', 'R')], maxWalkMetres: 0 } } });
+    expect(checked.recheck.basis).toBe('scheduled_only');
+  });
+  it('does not suggest a retry when the public timetable is expired', async () => {
+    const { env } = await fixture();
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2027-02-01T12:00:00Z'));
+    for (const planning of ['[]', '["sfbay"]']) {
+      const response = (await call({ ...env, TRANSIT_PLANNING_OFF: planning }, 'plan_trip', trip)).result.structuredContent;
+      expect(response).toMatchObject({ outcome: 'data_unavailable', nextAction: 'stop', reasons: expect.arrayContaining(['SCHEDULE_EXPIRED']) });
+      expect(response.routeHints).toBeUndefined();
+    }
+  });
+  it('uses the current clock and revised first departure before telling a rider to continue', async () => {
+    const f = await fixture();
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+    const itinerary = (await call(f.env, 'plan_trip', trip)).result.structuredContent.itineraries[0];
+    const check = async () => (await call(f.env, 'get_service_status', { itinerary })).result.structuredContent.recheck;
+    vi.setSystemTime(new Date(at('08:59:20')));
+    expect((await check()).remainingBoardings[0].marginSeconds).toBe(40);
+    f.env.REGION_FEED_HUB = { idFromName: () => 'hub', get: () => ({ fetch: async (url: string) => Response.json({ freshness: 'fresh', status: 'realtime', version: f.version,
+      producerTimestampSeconds: Date.now() / 1000, receivedAtSeconds: Date.now() / 1000, warnings: [], payload: url.includes('service_alerts') ? [] : [
+        { entityId: 'first', tripId: 'T', stopId: 'A', stopSequence: 1, departureTimeSeconds: Date.parse(at('08:59:15')) / 1000,
+          tripInstanceRef: itinerary.legs[0].tripInstanceRef, status: 'realtime' }] }) }) } as unknown as DurableObjectNamespace;
+    expect(await check()).toMatchObject({ outcome: 'unknown', needsProgress: true, nextAction: 'check_later' });
+  });
+  it('skips only the confirmed past boarding, still checking the alighting stop', async () => {
+    const f = await fixture();
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+    const itinerary = (await call(f.env, 'plan_trip', trip)).result.structuredContent.itineraries[0];
+    vi.setSystemTime(new Date(at('09:01:00')));
+    let alighting = false;
+    f.env.REGION_FEED_HUB = { idFromName: () => 'hub', get: () => ({ fetch: async (url: string) => Response.json({ freshness: 'fresh', status: 'realtime', version: f.version,
+      producerTimestampSeconds: Date.now() / 1000, receivedAtSeconds: Date.now() / 1000, warnings: [], payload: url.includes('service_alerts') ? [] : [
+        { entityId: 'first', tripId: 'T', stopId: alighting ? 'C' : 'A', stopSequence: alighting ? 3 : 1,
+          tripInstanceRef: itinerary.legs[0].tripInstanceRef, status: 'skipped' }] }) }) } as unknown as DurableObjectNamespace;
+    const recheck = async () => (await call(f.env, 'get_service_status', { itinerary, progress: { stage: 'on_board', legIndex: 0 } })).result.structuredContent.recheck;
+    expect(await recheck()).toMatchObject({ outcome: 'valid', reasons: [] });
+    alighting = true;
+    expect(await recheck()).toMatchObject({ outcome: 'invalid', reasons: ['STOP_SKIPPED'] });
+  });
+});
+
+it('marks shared rides and checks a replacement against the previous train’s transfer rules', async () => {
+  const input = transferInput();
+  input.files['trips.txt'] = input.files['trips.txt'].replaceAll(',block', ',') + 'S,D,V,Destination,1,\n';
+  input.files['stop_times.txt'] += 'V,09:16:00,09:16:00,B,1,0,0\nV,09:30:00,09:30:00,C,2,0,0\n';
+  const trip = { origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') }, maxWalkMetres: 0 };
+  vi.useFakeTimers({ toFake: ['Date'] });
+  for (const forbidden of [false, true]) {
+    if (forbidden) input.files['transfers.txt'] = 'from_stop_id,to_stop_id,from_trip_id,to_trip_id,transfer_type\nB,B,T,V,3\n';
+    const { env } = await fixture(false, { ...input, files: { ...input.files } });
+    vi.setSystemTime(new Date(at('08:59:00')));
+    const planned = (await call(env, 'plan_trip', trip)).result.structuredContent;
+    if (!forbidden) {
+      expect(planned.itineraries[0].boardings.map((b: any) => b.sharedWith)).toEqual([[2], []]);
+      expect(planned.itineraries[1].boardings.map((b: any) => b.sharedWith)).toEqual([[1], []]);
+    }
+    vi.setSystemTime(new Date(at('09:13:00')));
+    const check = (await call(env, 'get_service_status', { itinerary: planned.itineraries[0], progress: { stage: 'at_stop', legIndex: 1 }, recover: true })).result.structuredContent.recheck;
+    expect(check.outcome).toBe('invalid');
+    if (forbidden) {
+      expect(check.recovery.alternative).toBeUndefined();
+      expect(check.recovery.reasons).toContain('TRANSFER_UNVERIFIED');
+    } else expect(check.recovery.alternative).toMatchObject({ origin: ref('stop', 'B'), departureTime: at('09:16:00'), maxTransfers: 2 });
+  }
+});
+
+it('asks for progress when the walk should have started and rejects an expired trip reference', async () => {
+  const { env } = await fixture();
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+  const args = { origin: { latitude: 36.9999, longitude: -122 }, destination: { ref: ref('stop', 'C') }, detail: 'compact', boardingBufferSeconds: 30 };
+  const { recheckRef, leaveBy } = (await call(env, 'plan_trip', args)).result.structuredContent.options[0];
+  expect(leaveBy).toBe(at('08:59:20'));
+  vi.setSystemTime(new Date(at('08:59:21')));
+  expect((await call(env, 'get_service_status', { recheckRef })).result.structuredContent.recheck).toMatchObject({ outcome: 'unknown', needsProgress: true });
+  vi.setSystemTime(new Date(at('12:00:00')));
+  expect((await call(env, 'get_service_status', { recheckRef })).result.structuredContent.code).toBe('INVALID_ITINERARY');
+});
+
+it('returns an explicit unknown when a chosen journey loses schedule coverage', async () => {
+  const { env } = await fixture();
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
+  const args = { origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') } };
+  const itinerary = (await call(env, 'plan_trip', args)).result.structuredContent.itineraries[0];
+  const rechecked = await call({ ...env, SFBAY_MODE: 'off' }, 'get_service_status', { itinerary, progress: { stage: 'not_started' } });
+  expect(rechecked.result.structuredContent).toMatchObject({ journeyValid: null, recheck: {
+    outcome: 'unknown', basis: 'unavailable', nextAction: 'check_later', reasons: ['COVERAGE_UNAVAILABLE'],
+  } });
 });

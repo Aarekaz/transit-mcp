@@ -57,7 +57,7 @@ jobs:
           bun scripts/run-prompt-evals.ts --dry-run
           bun tests/planner-benchmark.ts
 
-      - name: Frozen MCP 2026-07-28 product profile (raw official results separate)
+      - name: Frozen MCP 2026-07-28 official fixtures and product profile
         run: bash scripts/run-conformance.sh
         env:
           TMPDIR: ${{ runner.temp }}
@@ -72,6 +72,8 @@ jobs:
             ${{ runner.temp }}/transit-mcp-conformance-*/conformance.log
             ${{ runner.temp }}/transit-mcp-conformance-*/run.json
             ${{ runner.temp }}/transit-mcp-conformance-*/summary.json
+            ${{ runner.temp }}/transit-mcp-conformance-*/product-conformance.log
+            ${{ runner.temp }}/transit-mcp-conformance-*/product-summary.json
             ${{ runner.temp }}/transit-mcp-conformance-*/product-profile.json
             ${{ runner.temp }}/transit-mcp-conformance-*/product-unit.json
             ${{ runner.temp }}/transit-mcp-conformance-*/product-workers.json

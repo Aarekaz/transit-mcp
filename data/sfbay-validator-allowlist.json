@@ -7,7 +7,7 @@
     { "code": "fast_travel_between_far_stops", "reason": "One Sonoma County Transit trip (SO:30, trip SO:30E1600-Wkdy) implies 612 km/h over 10 km, a likely publisher time typo; the same 16:00 departure reported to 511 in October, now under a new trip ID. Its departures and legs show the publisher's times unchanged.", "expires": "2027-03-05" },
     { "code": "missing_bike_allowance", "reason": "bikes_allowed is not used for routing or display.", "expires": "2027-03-05" },
     { "code": "missing_feed_contact_email_and_url", "reason": "Publisher contact metadata only; no effect on service facts.", "expires": "2027-03-05" },
-    { "code": "missing_recommended_field", "reason": "feed_info.txt has no feed_start_date, feed_end_date or feed_version. Service dates come from calendars, and the published window is bounded by the build (eight days).", "expires": "2027-03-05" },
+    { "code": "missing_recommended_field", "reason": "feed_info.txt has no feed_start_date, feed_end_date or feed_version. Service dates come from calendars, and the published window is bounded by the compiled window.", "expires": "2027-03-05" },
     { "code": "mixed_case_recommended_field", "reason": "Display casing of names (e.g. 'Sf State'). Names are shown as published.", "expires": "2027-03-05" },
     { "code": "route_color_contrast", "reason": "Three route colour pairs have low contrast. Colours are not used for routing or tool output.", "expires": "2027-03-05" },
     { "code": "route_long_name_contains_short_name", "reason": "Naming style only; route names are shown as published.", "expires": "2027-03-05" },
@@ -24,11 +24,12 @@
     { "code": "unused_shape", "reason": "Shapes are not read by the compiler or used for routing.", "expires": "2027-03-05" }
   ],
   "errors": [
+    { "code": "invalid_phone_number", "reason": "Muni (agency SF) publishes 311, a local short code. Only that value on its verified agency row is accepted. Phone numbers are never used for routing or display.", "expires": "2027-03-05", "unusedInputs": ["agency.txt:agency_phone"] },
     { "code": "block_trips_with_overlapping_stop_times", "reason": "8 WestCAT (WC) block pairs overlap in time. The SF build ignores trips.txt:block_id (recorded in the source derivation), so no in-seat continuation is ever offered; riders transfer at the same stop.", "expires": "2027-03-05", "unusedInputs": ["trips.txt:block_id"] },
     { "code": "decreasing_or_equal_stop_time_distance", "reason": "114 Vine Transit (VN) stop times repeat the previous stop's shape_dist_traveled. stop_times.txt:shape_dist_traveled is not read by the compiler.", "expires": "2027-03-05", "unusedInputs": ["stop_times.txt:shape_dist_traveled"] },
     { "code": "duplicate_key", "reason": "48 duplicate fare_transfer_rules.txt keys. Fares v2 tables are not read by the compiler; no fare is quoted.", "expires": "2027-03-05", "unusedInputs": ["fare_transfer_rules.txt"] },
     { "code": "equal_shape_distance_diff_coordinates", "reason": "One shape (VN:A_2529075_7275722) repeats a distance at different points. Shapes are not read by the compiler or used for routing.", "expires": "2027-03-05", "unusedInputs": ["shapes.txt"] },
     { "code": "number_out_of_range", "reason": "86 negative fare_products.txt amounts (discount products). Fares v2 tables are not read by the compiler; no fare is quoted.", "expires": "2027-03-05", "unusedInputs": ["fare_products.txt"] },
-    { "code": "trip_distance_exceeds_shape_distance", "reason": "71 trips' shape_dist_traveled exceeds their shape's length. Neither shapes.txt nor stop_times.txt:shape_dist_traveled is read by the compiler.", "expires": "2027-03-05", "unusedInputs": ["shapes.txt", "stop_times.txt:shape_dist_traveled"] }
+    { "code": "trip_distance_exceeds_shape_distance", "reason": "The reported trips’ shape_dist_traveled exceeds their shape's length. Neither shapes.txt nor stop_times.txt:shape_dist_traveled is read by the compiler.", "expires": "2027-03-05", "unusedInputs": ["shapes.txt", "stop_times.txt:shape_dist_traveled"] }
   ]
 }
