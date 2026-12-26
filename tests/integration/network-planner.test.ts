@@ -91,6 +91,22 @@ describe('network planner through plan_trip', () => {
     expect(result.structuredContent.reasons).toEqual(['PLANNING_UNAVAILABLE']);
   });
 
+  it('prepares open Bay Area journeys beyond tomorrow after the nearest dates', async () => {
+    const now = Date.parse('2026-10-18T08:59:00-07:00');
+    vi.setSystemTime(now);
+    const fixture = await sfBayCorpusFixture('scheduled', memoryStorage().bucket, {
+      ...corpus.files, 'calendar.txt': corpus.files['calendar.txt'].replace('20261019,20261019', '20261019,20261020'),
+    }, true);
+    const plan = async (day: string) => (await call(networkEnv(fixture), 'plan_trip', {
+      coverage: 'sfbay', origin: { query: 'Pier 39' }, destination: { query: 'SFO' },
+      departAt: `2026-10-${day}T08:59:00-07:00`, maxWalkMetres: 100,
+    })).structuredContent;
+    await compactCoverage(fixture.bucket, 'sfbay', now, 1);
+    expect((await plan('19')).itineraries[0]?.departureTime).toContain('2026-10-19');
+    await compactCoverage(fixture.bucket, 'sfbay', now, 1);
+    expect((await plan('20')).itineraries[0]?.departureTime).toContain('2026-10-20');
+  });
+
   // Breaks if the cron rebuilds what exists or keeps bands no artifact references.
   it('builds each band once and removes bands of unreferenced shards', async () => {
     const fixture = await sfBayCorpusFixture('scheduled', memoryStorage().bucket, corpus.files, true);

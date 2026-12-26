@@ -18,7 +18,7 @@ describe('getServerInfo', () => {
   it('publishes the Transit MCP 6.1 anonymous stateless MCP 2026 contract', () => {
     const body = getServerInfo('https://metro-mcp.anuragd.me', '2026-08-13T12:00:00.000Z');
 
-    expect(body.version).toBe('6.2.1');
+    expect(body.version).toBe('6.2.2');
     expect(body.protocolVersion).toBe('2026-07-28');
     expect(body.links.mcpServer).toBe('https://metro-mcp.anuragd.me/mcp');
     expect(body.endpoints.mcpRecommended).toBe('/mcp');
@@ -72,7 +72,7 @@ describe('getServerInfo', () => {
   });
 
   it('keeps release and client configuration metadata aligned', () => {
-    expect(packageJson.version).toBe('6.2.1');
+    expect(packageJson.version).toBe('6.2.2');
     expect(exampleClientConfig.mcpServers['transit-mcp']).toEqual({
       type: 'http',
       url: 'https://transitmcp.com/mcp',

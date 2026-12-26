@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.2.2] - 2026-12-26
+
+### Fixed
+
+- SF Bay open trip planning now prepares dates through the published schedule horizon. The background job prioritizes nearby rides, including overnight service, before preparing later dates.
+
 ## [6.2.1] - 2026-12-26
 
 ### Fixed

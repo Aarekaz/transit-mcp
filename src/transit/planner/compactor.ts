@@ -14,9 +14,8 @@ const BANDS_PER_TICK = 120;
 /** Compact bands of a shard no longer referenced survive this long, as artifacts do. */
 const UNREFERENCED_MIN_AGE_MS = 2 * 3600_000;
 
-/** Builds the compact bands the network planner reads for yesterday, today and tomorrow,
- * a bounded number per cron tick, and removes bands no current or previous artifact
- * references. A band not built yet only means plan_trip plans as before. */
+/** Prepare nearby service first. SF Bay relies on these bands for every open
+ * journey, so continue through its published calendar under the same tick limit. */
 export async function compactSchedules(env: Env, now: number): Promise<void> {
   const bucket = env.TRANSIT_ARTIFACTS;
   if (!bucket) return;
@@ -32,7 +31,8 @@ export async function compactCoverage(bucket: R2Bucket, coverageId: string, now:
   if (!pointer) return { built: 0, missing: 0, deleted: 0 };
   const { manifest } = await store.read(pointer.current);
   const timezone = Object.values(manifest.agencyTimezones)[0] ?? 'UTC', today = serviceDateAtInstant(now, timezone);
-  const dates = new Set([shiftServiceDate(today, -1), today, shiftServiceDate(today, 1)]);
+  const yesterday = shiftServiceDate(today, -1), tomorrow = shiftServiceDate(today, 1);
+  const priority = (date: string) => date === today ? 0 : date === yesterday ? 1 : 2;
   const discoveries = new Map(manifest.discoveries.map(descriptor => [descriptor.feedId, descriptor]));
   const existing = new Map<string, R2Object>();
   let cursor: string | undefined;
@@ -41,11 +41,13 @@ export async function compactCoverage(bucket: R2Bucket, coverageId: string, now:
     for (const object of page.objects) existing.set(object.key, object);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  const wanted = manifest.shards.filter(shard => shard.window.startDate === shard.window.endDate && dates.has(shard.window.startDate) && discoveries.has(shard.feedId))
+  const wanted = manifest.shards.filter(({ window, feedId }) => window.startDate === window.endDate && discoveries.has(feedId)
+      && window.startDate >= yesterday && (coverageId === 'sfbay' || window.startDate <= tomorrow))
     .map(shard => ({ shard, key: compactKey(coverageId, shard.sha256, discoveries.get(shard.feedId)!.sha256) }))
     .filter(item => !existing.has(item.key))
-    // Today first: a request needs the bands around now before tomorrow's.
-    .sort((a, b) => Math.abs(Number(a.shard.window.startDate) - Number(today)) - Math.abs(Number(b.shard.window.startDate) - Number(today)) || a.key.localeCompare(b.key));
+    // Yesterday can still serve overnight trips. Sort future service dates across year boundaries.
+    .sort((a, b) => priority(a.shard.window.startDate) - priority(b.shard.window.startDate)
+      || a.shard.window.startDate.localeCompare(b.shard.window.startDate) || a.key.localeCompare(b.key));
   const decoded = new Map<string, DiscoveryIndex>();
   let built = 0;
   for (const { shard, key } of wanted.slice(0, limit)) {
