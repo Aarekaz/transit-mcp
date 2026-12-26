@@ -28,7 +28,9 @@ WMATA removed the temporary SHUTTLE route. A seven-to-six route change now passe
 
 The December 22 LIRR build rejected a zero-trip December 21. A new run on December 26 passed the original guard and live check, extending service through January 2. A completed rejection can be reconsidered once per later day when no more than two days of the published window remain.
 
-The SF Bay archive collected December 26 at 13:40 UTC produced 3,595 timetable files and both search indexes. The 716 compact files for December 25–27 were prebuilt using the same planner encoder. The pointer was changed only after verifying the uploaded bytes and retaining the previous version. A poll matched 2,174 of 2,177 eligible trips. The regional build covers December 25 through January 7. Seven smaller operators have no service in the January 1–7 calendars in this archive. Check their next publication before New Year.
+The SF Bay archive collected December 26 at 13:40 UTC produced 3,595 timetable files and both search indexes. The 716 compact files for December 25–27 were prebuilt using the same planner encoder. The pointer was changed only after verifying the uploaded bytes and retaining the previous version. A poll matched 2,174 of 2,177 eligible trips. A second build from the stored archive reproduced all 3,597 object descriptors. The regional build covers December 25 through January 7.
+
+Check the next 511 publication before New Year. Seven operators had trips in the December window and none in the January 1–7 calendars in this archive. These are Angel Island Tiburon Ferry, Emery Express, Emery Go-Round, San Francisco Recreation and Parks, Treasure Island Ferry, Vacaville City Coach and VINE Transit. An empty calendar alone cannot establish a service suspension.
 
 ### Prepare the next 511 build
 

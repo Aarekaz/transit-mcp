@@ -92,3 +92,11 @@ The [deep health probe](https://transitmcp.com/health/deep) at 17:50:32 UTC retu
 All three deadline calls used a 45-second boarding buffer. All three full itinerary rechecks were valid with real-time evidence. New York reported a stale component in some alert responses. Two BART lines returned zero current vehicle observations. The same regional snapshot returned 14 vehicles on Muni 38, 19 on Muni 14 and six on AC Transit 51B. Empty position results cannot establish that a train is absent.
 
 Modern and legacy tool listings returned 18 read-only tools and no diagnostics. The server card, 3 prompts, 5 resource templates, 3 listed resources, legacy domain, event cursor renewal and byte-identical skill served via HTTPS and MCP passed. The production Transit Board resource rendered the live SFO journey at 320 pixels in the Chromium reference host and its recheck returned a valid live arrival. This checks the reference host, not individual third-party clients. No external notifications were sent.
+
+### Metrobus follow-up in 6.2.1
+
+The full SDK probe found that WMATA NextBus returned HTTP 500 at three active stops. On December 26 at 18:03 UTC, Cloudflare deployed `b1d874c` as version `994449d3-bf5e-4ab0-a082-1d98eb914b0d` to 100% of traffic. The fallback uses fresh, matched WMATA trip updates for ordinary pickups at the exact stop. It leaves NextBus-specific vehicle and trip IDs null. An unmatched observation, stale feed or schedule alone cannot turn an upstream error into a prediction.
+
+The [SDK probe](../scripts/probe-transit.ts) passed all 18 public tools. The 4, 14 and 11 predictions for stops 1001051, 1001068 and 1001061 respectively matched the live departure board by route, direction and time within one minute. In the same minute, the live feeds matched 96 of 96 eligible Metrorail trips, 991 of 991 Metrobus trips and 2,218 of 2,223 SF Bay trips to their published schedules.
+
+The patch passed 1,160 unit and integration tests, 38 Worker tests, 64 Chromium tests, 11 prompt fixtures and both conformance gates with the counts above. Both public tool listings and the published skill passed again. All 30 asset bodies matched the release.
