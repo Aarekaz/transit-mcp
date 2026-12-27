@@ -76,8 +76,7 @@ footer .theme-button { height: 44px; width: 44px; margin-inline: -10px; }
 }
 .copy-snippet { padding: 0 1.15em; background: var(--ink); color: var(--paper); border-radius: 6px; }
 .connect { gap: .36em; }
-.connect span { font-size: 1.2em; transition: transform .2s ease-out; }
-.connect:hover span { transform: translateX(3px); }
+.connect svg { transition: transform .2s ease-out; }
 .copy-prompt { gap: .55em; }
 .copy-snippet:hover, .copy-prompt:hover { opacity: .8; }
 
@@ -96,7 +95,7 @@ footer .theme-button { height: 44px; width: 44px; margin-inline: -10px; }
   animation: lift .22s ease-out;
 }
 @keyframes lift { from { translate: 0 8px; opacity: .5; } }
-.panel-close { position: absolute; right: 7px; top: 5px; width: 40px; height: 40px; font-size: 1.3rem; }
+.panel-close { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; font-size: 1.3rem; }
 #readings:not([hidden]) + .trip { display: none; }
 .board-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; padding-block: 6px; }
 .board-header h2 { font-size: clamp(1rem,1.36vw,1.27rem); letter-spacing: -.035em; }
@@ -109,14 +108,14 @@ footer .theme-button { height: 44px; width: 44px; margin-inline: -10px; }
   width: 100%; text-align: left; line-height: 1.2; padding: 6px 0;
   font-size: clamp(.88rem,1.2vw,1rem);
 }
-.board b {
+.board b, .sources b {
   display: grid; place-items: center; flex: none; width: 1.8em; height: 1.8em; border-radius: 50%;
   line-height: 1; background: #00834d; color: #fff;
 }
-.board b[data-route=B] { background: #006fa5; }
-.board b[data-route=O] { background: #ed8b1a; color: #181b1b; }
-.board b[data-route=S] { background: #a5acaf; color: #181b1b; }
-.board b[data-route=N] { background: #ffd340; color: #181b1b; }
+b[data-route=B] { background: #006fa5; }
+b[data-route=O] { background: #ed8b1a; color: #181b1b; }
+b[data-route=S] { background: #a5acaf; color: #181b1b; }
+b[data-route=N] { background: #ffd340; color: #181b1b; }
 .board strong { margin-left: auto; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .board span:last-child { color: var(--ink-2); }
 .board button:hover { background: var(--surface); }

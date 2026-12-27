@@ -254,8 +254,39 @@ test('the local can beat the express using live predictions, with exact times av
   await expect(page.locator('#scene')).not.toHaveText(/\d:\d\d/, { useInnerText: true });
   await page.locator('.moment .answer').click();
   await expect(page.locator('.stamp')).toContainText('Snapshot');
+  await expect(page.locator('.moment .request')).toBeVisible();
+  await expect(page.locator('.sources')).toContainText('12:47 PM', { useInnerText: true });
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.locator('#readings [aria-current]')).toContainText('12:47:00 PM');
   await expect(page.locator('.sources')).toContainText('12:49:00 PM');
+});
+
+test('on mobile a replay compares only Jo’s two trains until the full board is requested', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 667 });
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  await page.route('**/mcp', (route) => reply(route, { status: 'unavailable' }));
+  await page.goto('/#nyc/jo');
+  const answer = page.locator('.moment .answer');
+  await answer.click();
+  const panel = page.getByRole('region', { name: 'Trip details' });
+  await expect(page.locator('.moment .request')).toBeVisible();
+  await expect(panel.locator('.stamp')).toHaveText('MTA · Replay');
+  await expect(panel.locator('tbody tr')).toHaveCount(2);
+  await expect(panel.locator('tbody b')).toHaveText(['5', '4']);
+  await expect(panel.locator('tbody tr')).toHaveText([/11:32\sAM/, /11:36\sAM/], { useInnerText: true });
+  await expect(panel.locator('.conversation')).toBeHidden();
+  const box = (await panel.boundingBox())!;
+  expect(box.height).toBeLessThan(667 / 4);
+  expect(box.y + box.height).toBeLessThan((await page.locator('.riders [aria-pressed=true]').boundingBox())!.y);
+
+  await page.getByRole('button', { name: 'All trains' }).click();
+  await expect(panel.locator('tbody tr')).toHaveCount(6);
+  await expect(panel.locator('[aria-current]')).toContainText('11:32:37 AM');
+  await expect(panel.locator('.conversation p')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(answer).toBeFocused();
 });
 
 test('take over Jo’s live ride in place, ask about the local, and keep the same live board for the race', async ({
@@ -290,6 +321,8 @@ test('take over Jo’s live ride in place, ask about the local, and keep the sam
   await expect(page.locator('.moment .request')).toHaveText('What about the 6?');
   await expect(liveAnswer).toContainText('3 min later');
   await liveAnswer.click();
+  await expect(page.locator('#readings [aria-current]')).toContainText('12:50 PM', { useInnerText: true });
+  await page.getByRole('button', { name: 'All trains' }).click();
   await expect(page.locator('#readings [aria-current]')).toContainText('12:50:00 PM');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Resume tour' }).click();

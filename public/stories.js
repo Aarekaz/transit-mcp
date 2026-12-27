@@ -257,7 +257,10 @@ function subwayStory(person, rows, started, race) {
     const lead = !diff
       ? 'Both are due at the same time.'
       : 'You’d arrive ' + duration(diff) + (i ? ' later.' : ' earlier.');
-    const delay = diff >= 60_000 ? 'about ' + Math.round(diff / 60_000) + ' min' : duration(diff);
+    const minutes = Math.round(diff / 60_000);
+    const delay = !diff || diff < 60_000
+      ? 'less than a minute'
+      : (diff % 60_000 ? 'about ' : '') + minutes + ' min';
     const change = i === 1;
     const advice = change
       ? diff
@@ -267,7 +270,7 @@ function subwayStory(person, rows, started, race) {
         n +
         '.' +
         (other && other.badge !== n && diff
-          ? ' It ' + (i ? 'trails' : 'beats') + ' the ' + other.badge + ' by ' + delay + '.'
+          ? ' You’ll save ' + delay + '.'
           : other && !diff
             ? ' Both arrive together.'
             : '');
@@ -288,16 +291,15 @@ function subwayStory(person, rows, started, race) {
         ? 'What if I take the ' + n + ' at ' + time(depart) + ' instead?'
         : later && other.badge !== n
           ? 'The ' + other.badge + ' leaves first. Is it faster to wait for the ' + n + '?'
-          : 'I’m late for work. Which train gets to City Hall first?',
+          : 'Which train gets me to City Hall first?',
       text:
         'The downtown ' +
         n +
-        ' leaves at ' +
-        out +
-        ' and gets to City Hall at ' +
-        end +
-        '.' +
-        (other ? ' The ' + other.badge + ' leaves at ' + clock(other.depart) + '. ' + lead : ''),
+        ' gets to City Hall at ' +
+        time(arrive) +
+        (other && diff && n !== other.badge
+          ? ', ' + delay + (change ? ' later than the ' : ' ahead of the ') + other.badge + '.'
+          : '. It leaves Union Square at ' + time(depart) + '.'),
       tip: i
         ? (count === 1 ? 'The express' : base.service === 'LOCAL' ? 'The local' : 'The ' + n) +
           ' gets there at ' +
@@ -319,19 +321,7 @@ function subwayStory(person, rows, started, race) {
       prompt: other && other.badge !== n ? 'Board the ' + other.badge + ' instead' : 'Switch trains',
     };
   });
-  return {
-    options,
-    details: rows.map(
-      (r) =>
-        r.badge +
-        '  ·  Union Square ' +
-        clock(r.depart) +
-        ' → ' +
-        example.destination +
-        ' ' +
-        clock(r.arrive),
-    ),
-  };
+  return { options };
 }
 
 // WMATA gives a relative estimate. “Boarding” and “Arriving” are states,
@@ -351,9 +341,6 @@ function catchTrain(row, walk, rows) {
 }
 
 function metroStory(person, rows) {
-  const details = rows.map(
-    (r) => r.line + ' Line  ·  ' + r.label + '  ·  ' + r.detail + (r.cars ? '  ·  ' + r.cars + ' cars' : ''),
-  );
   const differentSign = (train) => rows.find((r) => r.line === train.line && r.label !== train.label);
   let first = rows[0];
   if (person === 0) first = rows.find((r) => r.minutesAway > 4) || first;
@@ -461,21 +448,10 @@ function metroStory(person, rows) {
       reply: catchTrain(row, walk + 2, rows),
     };
   });
-  return { options, details };
+  return { options };
 }
 
 function muniStory(person, rows, started) {
-  const details = rows.map(
-    (r) =>
-      'N ' +
-      r.detail +
-      '  ·  ' +
-      r.observation +
-      ' ' +
-      r.label +
-      '  ·  ' +
-      localTime(r.updated, examples.bay.zone, true),
-  );
   const first = (person === 1 && rows.find((r) => r.observation === 'stopped at')) || rows[0];
   // Kai is meeting one specific train. Changing the car would change the person he is waiting for.
   const second = person !== 1 && rows.find((r) => r.detail !== first.detail && r.label !== first.label);
@@ -564,7 +540,7 @@ function muniStory(person, rows, started) {
         : 'The location report doesn’t include an arrival time.',
     };
   });
-  return { options, details };
+  return { options };
 }
 
 export function makeStory(city, person, readings, race = false) {

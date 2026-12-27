@@ -1,7 +1,7 @@
 import { createPoster } from './poster.js';
 import { cities as scenes, cityHallComparison, feedFor, makeStory, passengerQuestions } from './stories.js';
 import { localTime } from './live.js';
-import { closeUp, platformMoment } from './moment.js';
+import { closeUp, platformMoment, showReadings } from './moment.js';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const INTRO = 3.2;
@@ -342,6 +342,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     measured.clear();
     if (!chat.hidden) fit(chat, width / 2, height * 0.72);
     draw();
+    if (panel.classList.contains('brief')) positionReading();
   }
   function tick(now) {
     if (now - last < 1000 / 65) {
@@ -435,16 +436,39 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     for (const el of [$('.conversation'), $('.response')])
       el.setAttribute('aria-live', touring ? 'off' : 'polite');
   }
-  function showPanel(open, details = false) {
-    place.setAttribute('aria-expanded', String(open && !details));
+  function positionReading() {
+    const answer = moment.answer.getBoundingClientRect();
+    const bounds = world.getBoundingClientRect();
+    const tip = parseFloat(moment.answer.style.getPropertyValue('--tip'));
+    fit(panel, answer.left - bounds.left + tip, answer.bottom - bounds.top + 11, true);
+  }
+  function showPanel(view) {
+    const open = !!view;
+    const brief = view === 'reply';
+    const details = brief || view === 'trains';
+    place.setAttribute('aria-expanded', String(view === 'city'));
     panel.hidden = !open;
-    disclose(open && details);
+    panel.classList.toggle('brief', brief);
+    panel.style.removeProperty('transform');
+    disclose(details);
     if (open) {
       chat.hidden = true;
+      if (details) {
+        const op = (!state.onboard && comparison()?.first) || choice();
+        const when = state.story.recorded ? state.story.date : localTime(op.row.updated, feed().zone, true);
+        label(stamp, brief ? readingLabel() : readingLabel() + ' · ' + when);
+        showReadings($('.sources'), state.story, op.row, feed(), brief);
+        $('.all-trains').hidden = !brief;
+        $('.conversation').open = false;
+        if (brief) positionReading();
+      }
       panel.scrollTop = 0;
       $('.panel-close').focus({ preventScroll: true });
     }
     schedule();
+  }
+  function readingLabel() {
+    return feed().source + (state.story.recorded ? ' · Replay' : ' · Snapshot');
   }
   function disclose(open) {
     data.setAttribute('aria-expanded', String(open));
@@ -484,24 +508,9 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     }
     branch.hidden = state.story.options.length < 2;
     label(branch, op.prompt);
-    label(lookup.querySelector('code'), 'Transit MCP · ' + feed().tool);
-    const source = feed().source + ' · ' + localTime(op.row.updated, feed().zone, true);
-    label(stamp, (state.story.recorded ? 'Replay · ' + state.story.date + ' · ' : 'Snapshot · ') + source);
-    const description = document.createElement('p');
-    description.textContent =
-      'Scripted conversation and illustrated motion. ' +
-      (state.story.recorded
-        ? 'Using recorded predictions for this ride.'
-        : 'Readings are held for this ride. Open the live board for updates.');
-    lookup.querySelector('.sources').replaceChildren(
-      description,
-      ...state.story.details.map((detail, i) => {
-        const p = document.createElement('p');
-        if (state.story.rows[i] === op.row) p.setAttribute('aria-current', 'true');
-        p.textContent = (state.story.rows[i] === op.row ? '✓ ' : '') + detail;
-        return p;
-      }),
-    );
+    label($('.conversation summary'), 'What ' + scene().riders[state.person][0] + ' asked');
+    label(stamp, readingLabel());
+    label($('.all-trains'), state.story.rows.length > state.story.options.length ? 'All trains' : 'Details');
   }
   function update(rows, loading) {
     state.readings = rows;
@@ -601,7 +610,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     }
     resize();
     if (!story || manual) showTrip(city, boardRider());
-    showPanel(false);
+    showPanel(null);
   }
   function seek(seconds, play = false) {
     if (!state.story) return;
@@ -781,7 +790,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
       if (touring) advanceCity();
       else visit(nextCity().dataset.city);
     };
-    place.onclick = () => showPanel(panel.hidden || !lookup.hidden);
+    place.onclick = () => showPanel(panel.hidden || !lookup.hidden ? 'city' : null);
     const closePanel = () => {
       const trigger = lookup.hidden
         ? place
@@ -790,7 +799,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
           : state.focus > 0.68
             ? moment.answer
             : data;
-      showPanel(false);
+      showPanel(null);
       restoreFocus(trigger);
     };
     $('.panel-close').onclick = closePanel;
@@ -821,7 +830,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
             '#trip-panel, .place, .data, .tour, .playback, .replay-bubble, .moment .answer',
           )
         ) {
-          showPanel(false);
+          showPanel(null);
           if (event.target === world) event.stopPropagation();
         }
         if (
@@ -846,7 +855,8 @@ export function mountCutaway({ cities, dialog, showTrip }) {
         scale: 0,
       });
     };
-    moment.answer.onclick = () => showPanel(true, true);
+    moment.answer.onclick = () => showPanel('reply');
+    $('.all-trains').onclick = () => showPanel('trains');
     moment.request.onclick = () => {
       const target = poster.people.find((p) => p.rider === state.person);
       askPassenger(target || { rider: state.person, x: width * 0.52, y: height * 0.66, scale: 0 });
@@ -880,7 +890,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     };
     tracks.forEach((track, index) => (track.onclick = () => changeView(index)));
     both.onclick = () => changeView();
-    replayBubble.onclick = () => showPanel(true, true);
+    replayBubble.onclick = () => showPanel('trains');
     next.onclick = () => {
       visit(nextCity().dataset.city, 3);
       back.focus({ preventScroll: true });
@@ -894,7 +904,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
         paused = true;
         remember();
         chat.hidden = true;
-        showPanel(false);
+        showPanel(null);
         dialogue();
         draw();
       };
@@ -916,7 +926,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
       visit(state.city);
       buttons[i].focus({ preventScroll: true });
     };
-    data.onclick = () => showPanel(lookup.hidden, true);
+    data.onclick = () => showPanel(lookup.hidden ? 'trains' : null);
     branch.onclick = () => {
       state.alt = 1 - state.alt;
       seek(0, !reduced.matches);
@@ -947,7 +957,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
       if (location.hash.startsWith('#' + state.city))
         history.replaceState(null, '', location.pathname + location.search);
       chat.hidden = true;
-      showPanel(false);
+      showPanel(null);
       if (state.elapsed >= DURATION) {
         advanceCity();
       } else {
@@ -967,7 +977,7 @@ export function mountCutaway({ cities, dialog, showTrip }) {
     resume.onclick = resumeTour;
     toggle.onclick = () => {
       if (!chat.hidden) return dismissChat();
-      if (!panel.hidden) return showPanel(false);
+      if (!panel.hidden) return showPanel(null);
       if (overview() && !touring && reduced.matches) return resumeTour();
       if (!touring && !comparison() && state.elapsed === DURATION) return seek(0, true);
       if (asking) return seek(state.elapsed, true);
