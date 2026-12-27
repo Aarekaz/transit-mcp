@@ -1,0 +1,501 @@
+/* The viewport is the poster. Only the cast and the words travel. */
+body[data-city] {
+  --sky-ink: #fff3d9;
+  --frame: #fff4dd;
+  --inset: clamp(20px, 4.5vw, 96px);
+}
+body[data-city='nyc'] {
+  --sky-ink: #172b33;
+}
+body[data-city] > header {
+  position: absolute;
+  width: 100%;
+  z-index: 3;
+  color: var(--sky-ink);
+  pointer-events: none;
+}
+body[data-city] nav {
+  height: clamp(66px, 10svh, 110px);
+  width: calc(100% - 2 * var(--inset));
+}
+body[data-city] nav a {
+  pointer-events: auto;
+}
+body[data-city] .brand {
+  font-size: clamp(1.15rem, 1.8vw, 1.62rem);
+  letter-spacing: -0.063em;
+}
+body[data-city] .brand::before {
+  display: none;
+}
+body[data-city] .connect {
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+body[data-city] .connect:hover span {
+  transform: translate(2px, -2px);
+}
+#scene {
+  --controls: clamp(60px, 9svh, 96px);
+}
+#scene .world {
+  height: max(390px, 100svh);
+  background: #102634;
+}
+#scene .strip {
+  background: #102634;
+  color: var(--frame);
+}
+#scene .strip > div.wrap {
+  width: calc(100% - var(--inset) * 2);
+  margin-top: calc(-1 * var(--controls));
+  position: relative;
+  height: var(--controls);
+  min-height: 0;
+  padding: 0;
+  pointer-events: none;
+}
+.strip button {
+  pointer-events: auto;
+}
+#scene .place {
+  font-size: clamp(0.94rem, 1.25vw, 1.2rem);
+  letter-spacing: -0.03em;
+}
+#scene .city-name {
+  display: inline;
+}
+#scene .city-code {
+  display: none;
+}
+.location::after {
+  display: none;
+}
+.scene-actions {
+  gap: 0;
+}
+.skip-city {
+  width: 44px;
+  height: 44px;
+  font-size: 1.33rem;
+  transition: translate 0.25s;
+}
+.skip-city:hover {
+  translate: 4px 0;
+}
+.back {
+  padding-right: 1.3em;
+}
+.playback {
+  margin-right: -11px;
+}
+#scene .tour button {
+  width: auto;
+  min-width: 44px;
+}
+#scene #trip-panel {
+  max-height: calc(100% - 2 * var(--controls) - 8px);
+  bottom: var(--controls);
+  left: var(--inset);
+  width: min(470px, 100% - var(--inset) * 2);
+}
+.world :is(.questions.single button, .say.opening, .request) {
+  position: absolute;
+  left: var(--inset);
+  top: max(74px, 14%);
+  width: fit-content;
+  max-width: min(57%, 17.5em);
+  text-align: left;
+  text-wrap: balance;
+  font:
+    400 clamp(1.7rem, min(4.1vw, 6.4svh), 5rem)/1.03 Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.044em;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--sky-ink);
+  transform: none !important;
+  border-radius: 0;
+  pointer-events: auto;
+  transition: translate 0.25s ease;
+}
+.world .questions.single strong {
+  font-weight: inherit;
+}
+.world .questions.single button::before,
+.say.opening::before,
+.questions.single button::after {
+  display: none;
+}
+.world :is(.questions.single button, .request):hover {
+  translate: 0 -3px;
+}
+.moment,
+.exchange,
+.riders {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.moment {
+  z-index: 1;
+}
+.moment button {
+  pointer-events: auto;
+}
+.world .riders:not(.docked) button {
+  position: absolute;
+  top: 0;
+  left: -22px;
+  pointer-events: auto;
+  border-radius: 36%;
+  width: 44px;
+  min-height: 44px;
+}
+.riders:not(.docked) button::before,
+.questions:not(.single) button::after {
+  content: '•••';
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  top: auto;
+  width: 37px;
+  height: 23px;
+  margin-bottom: 8px;
+  border-radius: 12px 12px 12px 3px;
+  color: #fff3dc;
+  background: #102634;
+  font:
+    700 14px/23px Arial,
+    sans-serif;
+  letter-spacing: 1px;
+  translate: -50% 3px;
+  opacity: 0;
+  transition:
+    opacity 0.18s,
+    translate 0.25s ease-out;
+  box-shadow: 0 3px 9px #0002;
+}
+.riders:not(.docked) button.speaking::before,
+.riders:not(.docked) button:not([aria-pressed='true']):is(:focus-visible, :hover)::before,
+.questions:not(.single) button::after {
+  opacity: 1;
+  translate: -50% 0;
+}
+.riders:not(.docked) button:not([aria-pressed='true']):is(:hover, :focus-visible) span {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: calc(-50% + var(--offset)) -36px;
+  color: var(--frame);
+  background: #112633;
+  border-radius: 4px;
+  width: max-content;
+  max-width: min(56vw, 220px);
+  height: auto;
+  clip-path: none;
+  padding: 9px 12px;
+  font-size: 0.84rem;
+  line-height: 1.28;
+  text-align: left;
+}
+.questions:not(.single) button {
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: transparent;
+  border: 0;
+}
+.questions:not(.single) button :is(strong, span, b) {
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+}
+.questions:not(.single) button::before {
+  display: none;
+}
+.questions:not(.single) button::after {
+  margin-bottom: 0;
+  bottom: 6px;
+  text-align: center;
+}
+.questions:not(.single) button:is(:hover, :focus-visible) strong {
+  clip-path: none;
+  color: var(--frame);
+  background: #102634;
+  padding: 8px 10px;
+  border-radius: 6px;
+  width: max-content;
+  max-width: min(45vw, 18em);
+  height: auto;
+  left: 50%;
+  bottom: 100%;
+  translate: -50% 0;
+}
+
+.riders.docked button {
+  pointer-events: auto;
+}
+.moment .answer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+  text-align: left;
+  font:
+    500 clamp(1rem, min(1.75vw, 3svh), 1.625rem)/1.18 'Helvetica Neue',
+    Helvetica,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.038em;
+  color: #132b32;
+  background: #fff5de;
+  border-radius: 1.05em;
+  text-wrap: pretty;
+  max-width: min(80%, 15em);
+  padding: 0.83em 1em 0.74em;
+  transition: translate 0.25s ease;
+  box-shadow: 0 4px 18px #0d111a20;
+}
+.moment .answer::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 2px);
+  left: calc(var(--tip) - 9px);
+  width: 20px;
+  height: 14px;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 39% 100%);
+}
+.moment .answer strong {
+  font-weight: 550;
+}
+.moment .answer small {
+  font-size: max(0.7rem, 0.62em);
+  letter-spacing: -0.012em;
+  color: #546260;
+}
+.moment .answer:hover {
+  translate: 0 -3px;
+}
+.moment .choose {
+  position: absolute;
+  bottom: calc((var(--controls) - 44px) / 2);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  min-height: 44px;
+  width: max-content;
+  max-width: 42%;
+  color: var(--frame);
+  letter-spacing: -0.025em;
+  font-size: clamp(0.88rem, 1.1vw, 1.125rem);
+}
+.moment .choose:hover span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.world:has(:is(.chat, #trip-panel):not([hidden])) :is(.moment, .riders),
+.world.panning .riders {
+  visibility: hidden;
+}
+.world.cabin::before,
+.world.race::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(#102634d9, transparent 16%, transparent 79%, #102634 98%);
+  pointer-events: none;
+}
+body:has(.cabin, .race) > header {
+  color: var(--frame);
+}
+
+.world.cabin .say {
+  max-width: min(88%, 21em);
+}
+.world.race .both-trains {
+  top: 12%;
+}
+@media (max-width: 750px) {
+  .world :is(.questions.single button, .say.opening, .request) {
+    top: 12%;
+    max-width: 69%;
+    font-size: clamp(1.55rem, 7.16vw, 2.8rem);
+  }
+
+  #scene .back {
+    padding-right: 8px;
+    min-width: 28px;
+  }
+  #scene .scene-actions {
+    gap: 0;
+  }
+  .world .questions:not(.single) button:is(:first-child, :nth-child(2)) strong {
+    left: 0;
+    translate: 0;
+  }
+  .world .questions:not(.single) button:is(:nth-child(3), :last-child) strong {
+    left: auto;
+    right: 0;
+    translate: 0;
+  }
+}
+@media (max-height: 530px) {
+  #scene .world {
+    height: max(345px, 100svh);
+  }
+  body[data-city] nav {
+    height: 48px;
+  }
+  #scene {
+    --controls: 48px;
+  }
+  .world :is(.questions.single button, .say.opening, .request) {
+    top: 14%;
+    font-size: clamp(1.26rem, 5.8svh, 2rem);
+  }
+  .moment .answer {
+    font-size: 0.88rem;
+  }
+  .moment .choose {
+    bottom: 0;
+    max-width: 40%;
+    font-size: 0.79rem;
+    background: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #scene * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.riders.docked {
+  inset: auto 0 calc(var(--controls) - 8px);
+  justify-content: center;
+  z-index: 1;
+  height: 44px;
+  gap: clamp(6px, 2vw, 20px);
+}
+.riders.docked button {
+  width: auto;
+  min-width: 44px;
+  height: 44px !important;
+  transform: none !important;
+  min-height: 44px;
+}
+.riders.docked button span {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+  font-size: 0.87rem;
+  color: #fff1d2;
+  line-height: 1.6;
+}
+.riders.docked button:is(:hover, [aria-pressed='true']) span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.touring .world:not(.cabin) .riders.docked {
+  display: none;
+}
+
+.riders:not(.docked) button.speaking::before {
+  transition: none;
+}
+@media (hover: none) {
+  .riders:not(.docked) button:not([aria-pressed='true']):hover:not(:focus-visible) span {
+    display: none;
+  }
+}
+.world.cabin .riders,
+.world.race .riders {
+  background: linear-gradient(transparent, #1026349e);
+}
+.world::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.094;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='145' height='145'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23000' filter='url(%23g)' opacity='1' d='M0 0h145v145H0z'/%3E%3C/svg%3E");
+}
+@media (max-width: 750px) and (min-height: 531px) {
+  .moment .choose {
+    left: auto;
+    right: calc(var(--inset) + 45px);
+    translate: 0;
+    /* Leave both the city switch and pause target clear, even in Washington, DC. */
+    max-width: min(46%, 100% - 244px);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    font-size: 0.83rem;
+    padding: 0 0 0 6px;
+    background: none;
+  }
+  .moment .choose span:last-child {
+    flex: none;
+  }
+  #scene:not(.touring) .moment .choose {
+    bottom: var(--controls);
+    right: var(--inset);
+    background: #102634;
+    padding: 0 14px;
+    border-radius: 23px;
+    max-width: 75%;
+  }
+}
+body[data-brand] .brand,
+body[data-action] .connect {
+  color: var(--frame);
+}
+body[data-brand='nyc'] .brand,
+body[data-action='nyc'] .connect {
+  color: #172b33;
+}
+.riders:not(.docked) button:not([aria-pressed='true']):is(:hover, :focus-visible) span::after {
+  content: attr(data-question);
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+.riders:not(.docked) button:not([aria-pressed='true']):is(:hover, :focus-visible) {
+  z-index: 2;
+}
+@media (max-width: 650px) {
+  .world.pickup .moment .answer {
+    width: min(39%, 12em);
+    font-size: clamp(0.87rem, 3.75vw, 1rem);
+    padding: 0.78em;
+  }
+  .world.pickup .say {
+    max-width: 48%;
+  }
+}
+@media (max-width: 380px) {
+  #scene .place {
+    font-size: 0.85rem;
+  }
+  #scene .skip-city {
+    width: 34px;
+  }
+  .moment .choose {
+    max-width: calc(100% - 220px);
+    font-size: 0.79rem;
+    line-height: 1.12;
+    gap: 4px;
+  }
+}

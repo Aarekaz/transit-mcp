@@ -95,7 +95,7 @@ describe('serializeTelemetry usage fields', () => {
     expect(JSON.parse(serialized)).toEqual({ clientName: 'unclassified' });
   });
 
-  it.each(['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai', 'transit-prompt-evals'])('keeps explicit client category %s', clientName => {
+  it.each(['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai', 'transit-prompt-evals', 'transit-homepage'])('keeps explicit client category %s', clientName => {
     expect(JSON.parse(serializeTelemetry({ clientName }))).toEqual({ clientName });
   });
 });
