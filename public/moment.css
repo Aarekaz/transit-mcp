@@ -32,7 +32,7 @@ body[data-city] .connect {
   font-weight: 500;
   letter-spacing: -0.035em;
 }
-body[data-city] .connect:hover span {
+body[data-city] .connect:hover svg {
   transform: translate(2px, -2px);
 }
 #scene {
@@ -99,6 +99,10 @@ body[data-city] .connect:hover span {
   left: var(--inset);
   width: min(470px, 100% - var(--inset) * 2);
 }
+#scene #trip-panel:not(.brief):has(#readings:not([hidden])) {
+  bottom: auto;
+  top: clamp(52px, 11%, 118px);
+}
 .world :is(.questions.single button, .say.opening, .request) {
   position: absolute;
   left: var(--inset);
@@ -144,6 +148,7 @@ body[data-city] .connect:hover span {
 }
 .moment button {
   pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
 }
 .world .riders:not(.docked) button {
   position: absolute;
@@ -265,7 +270,8 @@ body[data-city] .connect:hover span {
   transition: translate 0.25s ease;
   box-shadow: 0 4px 18px #0d111a20;
 }
-.moment .answer::after {
+.moment .answer::after,
+#trip-panel.brief::after {
   content: '';
   position: absolute;
   top: calc(100% - 2px);
@@ -282,6 +288,16 @@ body[data-city] .connect:hover span {
   font-size: max(0.7rem, 0.62em);
   letter-spacing: -0.012em;
   color: #546260;
+}
+.moment .answer small::after {
+  content: '';
+  display: inline-block;
+  width: .4em;
+  height: .4em;
+  margin: 0 0 .14em .35em;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
 }
 .moment .answer:hover {
   translate: 0 -3px;
@@ -308,6 +324,48 @@ body[data-city] .connect:hover span {
 .world:has(:is(.chat, #trip-panel):not([hidden])) :is(.moment, .riders),
 .world.panning .riders {
   visibility: hidden;
+}
+.world:has(#trip-panel.brief) .moment :is(.request, .choose) {
+  visibility: visible;
+}
+#scene #trip-panel.brief {
+  --ink-2: #51605f;
+  --border: #132b3228;
+  inset: 0 auto auto 0;
+  overflow: visible;
+  transform-origin: var(--tip) 100%;
+  animation: unfold .18s ease-out;
+  width: min(19.5rem, 100% - 24px);
+  padding: 7px 16px 0;
+  border-radius: 18px;
+  background: #fff5de;
+  color: #132b32;
+  box-shadow: 0 4px 18px #0d111a20;
+}
+@keyframes unfold {
+  from { scale: .96; opacity: .65; }
+}
+#scene #trip-panel.brief:has(.arrivals) { width: min(17.5rem, 100% - 24px); }
+.brief #readings { display: flex; flex-direction: column-reverse; }
+.brief .conversation { display: none; }
+.brief .stamp { font-size: .75rem; margin: 0; }
+.brief .sources { margin: 0; font-size: 1rem; }
+.brief .sources td { border: 0; padding-block: 4px; }
+.brief .sources th:last-child { padding-right: 24px; }
+.sources.arrivals, .arrivals thead, .arrivals tr { display: block; }
+.arrivals thead th:not(:last-child) { display: none; }
+.brief .arrivals th { display: block; padding: 8px 0; font-size: .96rem; color: inherit; font-weight: 600; }
+.arrivals tbody { display: flex; flex-wrap: wrap; gap: 0 1em; justify-content: space-between; }
+.arrivals tbody tr { display: flex; align-items: center; color: var(--ink-2); }
+.arrivals tbody [aria-current] { color: #132b32; }
+.brief .arrivals td { display: block; padding-inline: 0; }
+.brief .arrivals td:nth-child(2) { display: none; }
+.brief .arrivals td:first-child { width: 2em; }
+.brief .reading-head { margin-top: 6px; border-top: 1px solid var(--border); }
+.all-trains { font-size: .83rem; font-weight: 550; min-height: 44px; white-space: nowrap; }
+.all-trains:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-height: 500px) {
+  .world:has(#trip-panel.brief) .moment .request { visibility: hidden; }
 }
 .world.cabin::before,
 .world.race::before {

@@ -29,7 +29,7 @@ export function platformMoment(root) {
       request.textContent = lines.q;
       reply.textContent = lines.tip;
       const agency = { nyc: 'MTA', dc: 'Metro', bay: 'Muni' }[state.city];
-      source.textContent = agency + (story.recorded ? ' · Replay ↗' : ' · Trip data ↗');
+      source.textContent = agency + (story.recorded ? ' · Replay' : '');
       choose.firstElementChild.textContent = op.pickup
         ? lines.prompt
         : story.options.length > 1
@@ -50,4 +50,60 @@ export function platformMoment(root) {
     }
   }
   return { paint, request, answer, choose };
+}
+
+// Compare only the trains in the exchange. The full board keeps the original
+// order and precision, even if the station has since received new predictions.
+export function showReadings(table, story, selected, feed, brief) {
+  const subway = !!feed.destination;
+  const metro = feed.tool === 'get_station_predictions';
+  const rows = brief ? story.options.map((option) => option.row) : story.rows;
+  const compareArrivals = brief && subway && rows.length === 2 && rows[0].badge !== rows[1].badge;
+  table.classList.toggle('arrivals', compareArrivals);
+  const headers = subway
+    ? [brief ? 'Union Sq' : 'Union Square', feed.destination]
+    : metro
+      ? ['Toward', 'Due']
+      : ['Train', 'Last seen'];
+  const headings = table.tHead.rows[0].cells;
+  headings[1].textContent = headers[0];
+  headings[2].textContent = headers[1];
+  table.setAttribute(
+    'aria-label',
+    compareArrivals ? 'Arrivals at ' + feed.destination
+      : subway ? 'Departures and arrivals' : metro ? 'Smithsonian arrivals' : 'N Judah locations',
+  );
+  // Don't make two arrivals in the same minute look like a tie.
+  const sameMinute = subway && rows.length === 2 &&
+    Math.floor(rows[0].arrive / 60000) === Math.floor(rows[1].arrive / 60000);
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: feed.zone,
+    hour: 'numeric',
+    minute: '2-digit',
+    second: brief && !sameMinute ? undefined : '2-digit',
+  });
+  const body = table.tBodies[0];
+  body.replaceChildren();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    if (row === selected) tr.setAttribute('aria-current', 'true');
+    const badge = document.createElement('b');
+    badge.dataset.route = badge.textContent = row.badge;
+    if (metro) badge.setAttribute('aria-label', row.line + ' Line');
+    tr.insertCell().append(badge);
+    const from = tr.insertCell();
+    const to = tr.insertCell();
+    if (subway) {
+      from.textContent = clock.format(row.depart);
+      to.textContent = clock.format(row.arrive);
+    } else if (metro) {
+      from.textContent = row.label;
+      to.textContent = row.detail;
+      if (row.cars && !brief) from.append(' · ' + row.cars + ' cars');
+    } else {
+      from.textContent = row.detail;
+      to.textContent = row.observation + ' ' + row.label;
+      if (!brief) to.append(' · ' + clock.format(row.updated));
+    }
+  }
 }

@@ -70,7 +70,7 @@
 .another { font-size: .9em; color: var(--green); min-height: 44px; text-align: left; padding-block: .5em; }
 .another:hover { text-decoration: underline; text-underline-offset: .18em; }
 .say.answer { --balloon: light-dark(#d0fbe4,#174f3b); }
-.say.answer::after { content: " ↗"; color: var(--green); }
+.say.answer::after { content: " ›"; color: var(--green); }
 .strip { background: light-dark(#102531,#080c10); color: #fff; font-variant-numeric: tabular-nums; }
 .strip > div.wrap { display: flex; align-items: center; min-height: 64px; justify-content: space-between; gap: 8px; }
 .strip :focus-visible { outline-color: #ff936c; outline-offset: -2px; }
@@ -103,14 +103,22 @@
 .story-nav, .legs { font-size: clamp(.81rem,1.1vw,.94rem); }
 .story button { min-height: 44px; font-weight: 550; }
 .story button:hover:not(.branch) { text-decoration: underline; text-underline-offset: .22em; }
-#readings code { display: block; color: var(--ink-2); margin: 0 30px 2px 0; }
-.stamp { display: block; margin: 0 30px 12px 0; color: var(--ink-2); }
-#readings { padding: 4px 0; font-variant-numeric: tabular-nums; font-size: .9rem; }
-#readings p { padding-block: .25em; }
-#readings [aria-current] { color: var(--green); font-weight: 600; }
+.reading-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.stamp { color: var(--ink-2); font-size: .8rem; margin-right: 32px; }
+.sources { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .92rem; margin: 10px 0 4px; }
+.sources :is(td, th) { text-align: left; padding: 7px 3px; line-height: 1.18; }
+.sources th { font-size: .81rem; font-weight: 500; color: var(--ink-2); }
+.sources td { border-top: 1px solid var(--border); }
+.sources [aria-current] { font-weight: 650; }
+.sources td:first-child { padding-left: 0; width: 2.5em; }
+.sources b { font-size: .86rem; }
+.sources td:nth-child(2), body:not([data-city=bay]) .sources td:last-child { white-space: nowrap; }
+body[data-city=dc] .sources td:nth-child(2) { white-space: normal; }
+.conversation { border-top: 1px solid var(--border); }
+.conversation summary { cursor: pointer; padding-top: 11px; font-size: .9rem; }
+.conversation[open] summary { margin-bottom: 12px; }
 .conversation h2 { font-size: 1.25rem; line-height: 1.13; letter-spacing: -.04em; }
 .conversation p { color: var(--ink-2); font-size: 1rem; line-height: 1.4; margin-top: .38em; text-wrap: pretty; max-width: 62ch; }
-.sources { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
 .drive { gap: 0 1.2em; font-size: clamp(.9rem,1.12vw,1.04rem); flex-wrap: wrap; }
 .branch { color: #84e9be; }
 #scene:has(.moment:not([hidden]) .choose:not([hidden])) .branch { display: none; }
