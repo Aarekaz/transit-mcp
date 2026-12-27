@@ -9,7 +9,7 @@ export const cities = {
     riders: [
       ['Maya', 'Grand Central', 'Can I make my connection?'],
       ['Eli', '28 St', 'Coffee before daycare pickup?'],
-      ['Jo', 'City Hall', 'Wait for the express or go now?'],
+      ['Jo', 'City Hall', 'Which train gets me to City Hall first?'],
       ['Ana & Kit', 'Visiting NYC', 'Time for a photo on the way?'],
     ],
   },
@@ -40,9 +40,20 @@ export function feedFor(city, person) {
   return [examples.nyc, uptown, downtown][person] || examples.nyc;
 }
 
-// Real Dec 12, 2026 observations, only used in an explicitly dated replay
-// when live data is unavailable. Never feed these into the live board.
-function replay(city, person) {
+// Recorded agency observations stay separate from the live board.
+function replay(city, person, race) {
+  // The Dec 26 MTA reading includes the 5 and a later departure.
+  // The optional race uses its own matched Dec 12 pair.
+  if (city === 'nyc' && person === 2 && !race) {
+    return [
+      ['5', 1798302487000, 1798302757000, 1],
+      ['5', 1798302567000, 1798302837000, 1],
+      ['4', 1798302690000, 1798302960000, 1],
+      ['6', 1798302597000, 1798303047000, 5],
+      ['6', 1798302887000, 1798303337000, 5],
+      ['4', 1798303201000, 1798303471000, 1],
+    ].map(([badge, depart, arrive, count]) => ({ badge, depart, arrive, count, updated: 1798302287000 }));
+  }
   if (city === 'nyc') {
     const rows = [
       [
@@ -106,7 +117,7 @@ function duration(ms) {
   return [min && min + ' min', (sec || !min) && sec + ' sec'].filter(Boolean).join(' ');
 }
 
-function subwayStory(person, rows, started) {
+function subwayStory(person, rows, started, race) {
   const example = feedFor('nyc', person);
   const clock = (stamp) => new Date(stamp).toLocaleTimeString('en-US', { timeZone: example.zone });
   const time = (stamp) => localTime(stamp, example.zone);
@@ -118,6 +129,8 @@ function subwayStory(person, rows, started) {
   let second = rows.find((train) => train !== first);
   if (person === 0) second = byArrival.find((train) => train.depart > first.depart) || second;
   if (person === 1 && coffee && coffee !== first) second = coffee;
+  // Use the same predictions for both decisions. A later departure may still arrive first.
+  if (person === 2 && !race) second = byArrival.find((train) => train.badge !== first.badge) || second;
   if (person === 3) second = byArrival.find((train) => train.depart > first.depart);
   const options = [first, second].filter(Boolean).map((row, i) => {
     const { badge: n, depart, arrive, count } = row;
@@ -201,6 +214,18 @@ function subwayStory(person, rows, started) {
       return {
         ...base,
         q,
+        demo: connection && {
+          q: 'Can I make my connection at Grand Central?',
+          tip:
+            arrive + walk * 60000 <= deadline
+              ? 'Yes, if you take the uptown ' + n + '.'
+              : 'Even the ' + n + ' gets in too late.',
+          ask: 'What if my suitcase slows me down?',
+          reply:
+            arrive + (walk + 2) * 60000 <= deadline
+              ? 'You’ve got a little room to spare.'
+              : 'That would cut it too close.',
+        },
         tip: 'On the ' + n + ' at ' + time(depart) + ', ' + margin(walk, row, true) + '.',
         text:
           'The uptown ' +
@@ -232,8 +257,33 @@ function subwayStory(person, rows, started) {
     const lead = !diff
       ? 'Both are due at the same time.'
       : 'You’d arrive ' + duration(diff) + (i ? ' later.' : ' earlier.');
+    const delay = diff >= 60_000 ? 'about ' + Math.round(diff / 60_000) + ' min' : duration(diff);
+    const change = i === 1;
+    const advice = change
+      ? diff
+        ? 'The ' + n + ' gets there ' + delay + ' later.'
+        : 'Both get there at the same time.'
+      : (later ? 'Wait for the ' : 'Take the ') +
+        n +
+        '.' +
+        (other && other.badge !== n && diff
+          ? ' It ' + (i ? 'trails' : 'beats') + ' the ' + other.badge + ' by ' + delay + '.'
+          : other && !diff
+            ? ' Both arrive together.'
+            : '');
     return {
       ...base,
+      demo: {
+        q: change
+          ? first.badge === n
+            ? 'What about the other ' + n + '?'
+            : 'What about the ' + n + '?'
+          : cities.nyc.riders[2][2],
+        tip: advice,
+        ask: 'How many stops to City Hall?',
+        reply: count === 1 ? 'It’s the next stop.' : count + ' stops. Get off at Brooklyn Bridge–City Hall.',
+        prompt: other && other.badge !== n ? 'What about the ' + other.badge + '?' : 'The other train?',
+      },
       q: i
         ? 'What if I take the ' + n + ' at ' + time(depart) + ' instead?'
         : later && other.badge !== n
@@ -338,11 +388,24 @@ function metroStory(person, rows) {
       const sign = other ? 'Skip the one marked ' + other.label + '.' : 'Look for ' + label + ' on the sign.';
       return {
         ...base,
+        opposite: other?.label,
         q: i
           ? 'What if we go to ' + label + ' after the museum instead?'
           : other
             ? 'We’re leaving the museum. Both trains say ' + line + '. Which one goes to ' + label + '?'
             : 'We’re leaving the museum for ' + label + '. What line and sign do we look for?',
+        demo: {
+          q: 'Which way to ' + label + '?',
+          prompt: other ? 'And ' + other.label.split('/')[0] + '?' : null,
+          tip: other
+            ? 'Take the ' + line + ' marked ' + label + '. Skip ' + other.label + '.'
+            : 'Look for ' + label + ' on the ' + line + ' Line.',
+          ask: 'Can our friend catch it after a short walk?',
+          reply:
+            row.minutesAway > 3
+              ? 'They should make it if they leave now.'
+              : 'I’d meet them here and take the next one.',
+        },
         text: report + ' ' + sign,
         tip: train + ', ' + timing + '. ' + (other ? sign : length),
         ask: 'Our friend is 3 min away. Can we ride together?',
@@ -367,6 +430,14 @@ function metroStory(person, rows) {
       return {
         ...base,
         q: 'I have a stroller. How long is the ' + train + '? Is there a longer one?',
+        demo: {
+          q: 'I’ve got a stroller. Is a longer train coming?',
+          tip: longer
+            ? 'Yes. The ' + longer.line + ' has ' + longer.cars + ' cars instead of ' + cars + '.'
+            : length + ' I don’t see a longer one to ' + label + '.',
+          ask: 'Will there be room for us?',
+          reply: 'Metro shows train length, but not how full the cars are.',
+        },
         text: report + ' ' + length + ' ' + comparison,
         tip: length + ' ' + comparison,
         ask: 'Does that tell me if there’s room for the stroller?',
@@ -406,7 +477,8 @@ function muniStory(person, rows, started) {
       localTime(r.updated, examples.bay.zone, true),
   );
   const first = (person === 1 && rows.find((r) => r.observation === 'stopped at')) || rows[0];
-  const second = rows.find((r) => r.detail !== first.detail && r.label !== first.label);
+  // Kai is meeting one specific train. Changing the car would change the person he is waiting for.
+  const second = person !== 1 && rows.find((r) => r.detail !== first.detail && r.label !== first.label);
   const options = [first, second].filter(Boolean).map((row, i) => {
     const { badge: n, label, detail, observation } = row;
     const time = localTime(row.updated, examples.bay.zone, true);
@@ -425,6 +497,21 @@ function muniStory(person, rows, started) {
       const stopped = observation === 'stopped at';
       return {
         ...base,
+        pickup: true,
+        demo: {
+          q:
+            'She’s on ' +
+            detail +
+            '. Is it at ' +
+            label.replace(' St & ', ' & ').replace(/ Ave$/, '') +
+            ' yet?',
+          tip: stopped
+            ? 'Yes. Muni last saw it stopped there.'
+            : 'It was still ' + observation + ' that stop.',
+          prompt: 'What do I text her?',
+          ask: 'What should I text her?',
+          reply: '“I’ll meet you at ' + label + '. Text me when you’re off.”',
+        },
         q: 'I’m picking up my sister at ' + label + '. Is her N, ' + detail + ', there yet?',
         tip: stopped
           ? 'Muni showed ' + detail + ' stopped there at ' + time + '.'
@@ -441,6 +528,12 @@ function muniStory(person, rows, started) {
         '. One location can’t show a delay.';
       return {
         ...base,
+        demo: {
+          q: 'My train hasn’t moved on the map. Is it stuck?',
+          tip: 'The N was last seen ' + observation + ' ' + label + '. One update can’t show a delay.',
+          ask: 'What can I tell my manager?',
+          reply: '“My N was last seen ' + observation + ' ' + label + '. I’ll keep you posted.”',
+        },
         q: 'I’m late for work. Is ' + detail + ' stuck, or is my map out of date?',
         text: report + ' ' + note,
         tip: note,
@@ -474,17 +567,53 @@ function muniStory(person, rows, started) {
   return { options, details };
 }
 
-export function makeStory(city, person, readings, featured = false) {
+export function makeStory(city, person, readings, race = false) {
   const recorded = !readings.length;
-  const rows = recorded ? replay(city, person) : readings;
+  const rows = recorded ? replay(city, person, race) : readings;
   const time = recorded ? rows[0].updated : Date.now();
   const story =
     city === 'nyc'
-      ? subwayStory(person, rows, time)
+      ? subwayStory(person, rows, time, race)
       : city === 'dc'
         ? metroStory(person, rows)
         : muniStory(person, rows, time);
-  return { ...story, rows, recorded, featured };
+  const date = new Date(rows[0].updated).toLocaleDateString('en-US', {
+    timeZone: feedFor(city, person).zone,
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  return { ...story, rows, recorded, date };
+}
+
+// Use a matched pair from a single board. Keep the express on the upper
+// track even when the local reaches City Hall first.
+export function cityHallComparison(readings = []) {
+  const express = readings.find((r) => r.badge === '4' && r.count === 1);
+  const local = readings.find((r) => r.badge === '6' && r.count === downtown.via.length + 1);
+  const story = makeStory('nyc', 2, express && local ? [express, local] : [], true);
+  const [first, second] = story.options;
+  const start = Math.min(first.row.depart, second.row.depart) - 34000;
+  // Finish both trips in 14 seconds so riders can step off before the next city.
+  const speed = (second.row.arrive - start) / 14;
+  const question = '4 or 6 — which gets me to City Hall first?';
+  const result =
+    first.row.arrive === second.row.arrive
+      ? 'Both are due at the same time.'
+      : 'Take the ' + first.n + '. It gets there first.';
+  story.options.sort((a, b) => a.row.count - b.row.count);
+  for (const option of story.options) {
+    option.onboard =
+      option.row.count === 1 ? 'City Hall is the next stop.' : 'Five stops to City Hall on the local.';
+  }
+  story.comparison = {
+    question,
+    result,
+    first,
+    time: (elapsed) => start + elapsed * speed,
+    elapsed: (time) => (time - start) / speed,
+  };
+  return story;
 }
 
 // Short exchanges for the surrounding crowd use the same reading as the rider.

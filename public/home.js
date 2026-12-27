@@ -2,8 +2,7 @@ import { mountCutaway } from './cutaway.js';
 import { feedFor } from './stories.js';
 import { examples, fetchReadings, localTime } from './live.js';
 
-const regions = document.querySelector('.regions');
-const cities = Array.from(regions.querySelectorAll('button'));
+const cities = Array.from(document.querySelectorAll('.regions button'));
 const trip = document.querySelector('#trip');
 const title = trip.querySelector('#board-title');
 const source = trip.querySelector('#source');
@@ -152,6 +151,18 @@ document.querySelectorAll('[data-open-install]').forEach((link) => {
   link.addEventListener('click', (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    const { context, question, follow, leadIn } = cutaway.prompt();
+    document.querySelector('#connect-question').textContent = '“' + (follow || question) + '”';
+    prompt.textContent =
+      setup +
+      ' Then use the latest transit data for ' +
+      context +
+      ' to answer this question. ' +
+      (leadIn ? leadIn + ' ' : '') +
+      question +
+      (follow && follow !== question ? ' ' + follow : '') +
+      ' If live data is missing, say so.';
+    dialog.querySelector('[data-copy-prompt]').title = prompt.textContent;
     dialog.showModal();
   });
 });
@@ -187,6 +198,7 @@ tabs.forEach((tab, index) => {
 
 endpoint.addEventListener('click', () => endpoint.select());
 const prompt = document.querySelector('#agent-prompt');
+const setup = prompt.textContent.trim();
 document.querySelectorAll('[data-copy-url], [data-copy-prompt], .copy-snippet').forEach((button) => {
   const label = button.querySelector('span') || button;
   const original = label.textContent;
@@ -223,7 +235,7 @@ document.querySelectorAll('[data-copy-url], [data-copy-prompt], .copy-snippet').
   });
 });
 
-const cutaway = mountCutaway({ regions, cities, dialog, showTrip });
+const cutaway = mountCutaway({ cities, dialog, showTrip });
 cutaway.start();
 let onScreen = false,
   readingBoard = false;

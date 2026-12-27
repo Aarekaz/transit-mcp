@@ -42,6 +42,7 @@ function reply(route: Route, structuredContent: unknown, stream = false) {
 test('the compact board uses New York time and lets you ride a specific train with its actual stop pattern', async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(now);
   await page.route('**/mcp', (route) => reply(route, subway));
   const request = page.waitForRequest('**/mcp');
@@ -113,7 +114,14 @@ test('switches regions on mobile and preserves boarding status and vehicle obser
     return reply(route, subway);
   });
   await page.goto('/');
+  const picker = page.getByRole('button', { name: /NYC, New York/ });
+  await expect(page.getByRole('navigation')).toHaveText(/Transit MCP\s*Connect/);
+  await expect(page.locator('.regions')).toBeHidden();
+  await picker.click();
+  await expect(page.locator('.regions [aria-pressed=true]')).toHaveAccessibleName('New York');
   await page.getByRole('button', { name: /Washington DC/ }).click();
+  await expect(page.locator('.place')).toBeFocused();
+  await expect(page.locator('.regions')).toBeHidden();
   await page.locator('.place').click();
   await expect(page.getByRole('heading', { name: /Smithsonian/ })).toBeVisible();
   const rows = page.getByRole('listitem');
@@ -123,6 +131,7 @@ test('switches regions on mobile and preserves boarding status and vehicle obser
   await rows.last().getByRole('button').click();
   await page.locator('.data').click();
   await expect(page.locator('.conversation')).toContainText('New Carrollton is due in 3 minutes');
+  await page.locator('.place').click();
   await page.getByRole('button', { name: /SF Bay Area/ }).click();
   await page.locator('.place').click();
   await expect(rows).toHaveCount(2);
@@ -133,7 +142,7 @@ test('switches regions on mobile and preserves boarding status and vehicle obser
   await page.locator('.data').click();
   await expect(page.locator('.conversation')).toContainText('9:37 AM PST');
   await expect(page.locator('.conversation')).toContainText('#2090 stopped at Ocean Beach');
-  await expect(page.locator('.regions [aria-pressed=true]')).toHaveAccessibleName(/SF Bay Area/);
+  await expect(page.locator('.place')).toHaveAccessibleName(/SF Bay Area/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
@@ -159,21 +168,21 @@ test('a slow response from the previous region cannot replace the current board'
   await expect(page.getByRole('list')).toHaveCount(0);
 });
 
-test('the tour plays full rides across all three cities, pauses and loops to a different rider', async ({
+test('the tour pauses and loops through six distinct rides, zooming in and back out to board', async ({
   page,
 }) => {
   await page.clock.install({ time: now });
   await page.clock.pauseAt(new Date(now.getTime() + 1000));
   await page.route('**/mcp', (route) => reply(route, { status: 'unavailable', predictions: [] }));
   await page.goto('/');
-  const selected = page.locator('.regions [aria-pressed=true]');
+  const selected = page.locator('.place');
   const view = page.locator('.world canvas').first();
   const platform = () =>
     view.evaluate((canvas: HTMLCanvasElement) => {
       const ctx = canvas.getContext('2d')!;
       return [...ctx.getImageData(0, canvas.height * 0.6, 200, 1).data];
     });
-  await expect(page.locator('.strip time')).toHaveText('12:40 PM EST');
+  await expect(page.locator('.questions button:visible')).toHaveCount(1);
   await page.clock.runFor(60);
   const start = await platform();
   await page.clock.fastForward(800);
@@ -187,19 +196,38 @@ test('the tour plays full rides across all three cities, pauses and loops to a d
   await page.clock.runFor(60);
   const rider = page.locator('.riders [aria-pressed=true]');
   for (const [city, name, station] of [
-    ['New York', 'Maya', 'Grand Central'],
+    ['New York', 'Jo', 'City Hall'],
     ['Washington DC', 'Ana & Kit', 'Smithsonian'],
     ['SF Bay Area', 'Kai', 'N Judah'],
+    ['New York', 'Maya', 'Grand Central'],
+    ['Washington DC', 'Nina', 'Smithsonian'],
+    ['SF Bay Area', 'Leo', 'N Judah'],
   ] as const) {
-    await expect(selected).toHaveAccessibleName(city);
+    await expect(selected).toHaveAccessibleName(new RegExp(city));
     await expect(page.locator('#board-title')).toContainText(station);
     await page.clock.fastForward(6100);
     await expect(rider).toHaveAccessibleName(name);
-    await expect(page.locator('.stamp')).toContainText('Replay');
-    await page.clock.fastForward(7000);
-    await expect(page.locator('.scene-tag')).toContainText('Doors closing');
+    await expect(page.locator('.stamp')).toBeHidden();
+    await expect(page.locator('.say')).toBeVisible();
+    await page.clock.fastForward(3700);
+    await expect(page.locator('.moment .request')).toBeVisible();
+    await expect(page.locator('.moment .answer')).toContainText('Replay');
+    await expect(page.locator('.moment .choose')).toBeVisible();
+    await expect(page.locator('.say')).toBeHidden();
+    await expect(page.locator('#scene')).not.toHaveText(/\d:\d\d/, { useInnerText: true });
+    if (name === 'Jo') await expect(page.locator('.moment .answer')).toContainText('Take the 5');
+    await page.clock.fastForward(9100);
+    await expect(page.locator('.scrub')).toHaveAttribute(
+      'aria-valuetext',
+      name === 'Kai' ? 'At the stop' : 'Doors closing',
+    );
+    await expect(page.locator('.moment')).toBeHidden();
+    await expect(page.locator('.say')).toBeHidden();
     await page.clock.fastForward(2600);
-    await expect(page.locator('.scene-tag')).toContainText('On the');
+    await expect(page.locator('.scrub')).toHaveAttribute(
+      'aria-valuetext',
+      name === 'Kai' ? 'Pickup message' : /On the/,
+    );
     await page.clock.fastForward(16000);
     await expect(page.locator('.legs button').last()).toHaveAttribute('aria-current', 'step');
     if (name === 'Ana & Kit') await expect(page.locator('.shutter')).toBeVisible();
@@ -207,7 +235,69 @@ test('the tour plays full rides across all three cities, pauses and loops to a d
   }
   await expect(selected).toHaveAccessibleName(/New York/);
   await page.clock.fastForward(6100);
-  await expect(rider).toHaveAccessibleName('Eli');
+  await expect(rider).toHaveAccessibleName('Jo');
+});
+
+test('the local can beat the express using live predictions, with exact times available on tap', async ({
+  page,
+}) => {
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 500));
+  await page.route('**/mcp', (route) =>
+    reply(route, { ...subway, departures: [departure('6', 2, 7, 5), departure('4', 5, 9, 1)] }),
+  );
+  await page.goto('/');
+  await expect(page.locator('.board')).toContainText('12:47 PM');
+  await page.clock.fastForward(4000);
+  await page.clock.fastForward(4000);
+  await expect(page.locator('.moment .answer')).toContainText('Take the 6');
+  await expect(page.locator('#scene')).not.toHaveText(/\d:\d\d/, { useInnerText: true });
+  await page.locator('.moment .answer').click();
+  await expect(page.locator('.stamp')).toContainText('Snapshot');
+  await expect(page.locator('#readings [aria-current]')).toContainText('12:47:00 PM');
+  await expect(page.locator('.sources')).toContainText('12:49:00 PM');
+});
+
+test('take over Jo’s live ride in place, ask about the local, and keep the same live board for the race', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 500));
+  await page.route('**/mcp', (route) =>
+    reply(route, {
+      ...subway,
+      departures: [departure('5', 3, 7, 1), departure('6', 4, 10, 5), departure('4', 7, 11, 1)],
+    }),
+  );
+  await page.goto('/');
+  await expect(page.locator('.board')).toContainText('12:47 PM');
+  await page.clock.fastForward(4000);
+  await page.clock.fastForward(3600);
+  const liveAnswer = page.locator('.moment .answer');
+  await expect(liveAnswer).toContainText('Take the 5');
+  await liveAnswer.click();
+  await expect(page.locator('.stamp')).toContainText('Snapshot');
+  await page.keyboard.press('Escape');
+  await expect(liveAnswer).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Pause city tour' })).toBeVisible();
+  await page.locator('.riders [aria-pressed=true]').click();
+  await page.clock.fastForward(30_000);
+  await expect(liveAnswer).toContainText('Take the 5');
+  await expect(page.locator('.moment .choose')).toBeInViewport();
+  await page.locator('.moment .choose').click();
+  await page.clock.fastForward(2100);
+  await expect(page.locator('.moment .request')).toHaveText('What about the 6?');
+  await expect(liveAnswer).toContainText('3 min later');
+  await liveAnswer.click();
+  await expect(page.locator('#readings [aria-current]')).toContainText('12:50:00 PM');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Resume tour' }).click();
+  await page.locator('.place').click();
+  await page.locator('.watch').click();
+  await page.clock.fastForward(4000);
+  await expect(page.locator('.replay-bubble')).toContainText('Take the 6');
+  await expect(page.locator('.stamp')).toContainText('Snapshot');
 });
 
 test('dragging previews a moving neighbor, commits on release and keeps the tour running', async ({
@@ -220,7 +310,7 @@ test('dragging previews a moving neighbor, commits on release and keeps the tour
   await page.goto('/');
   await page.clock.runFor(80);
   const world = page.locator('.world');
-  const selected = page.locator('.regions [aria-pressed=true]');
+  const selected = page.locator('.place');
   const y = (await world.boundingBox())!.y + 16;
   const drag = async (start: number, end: number) => {
     await page.mouse.move(start, y);
@@ -231,11 +321,11 @@ test('dragging previews a moving neighbor, commits on release and keeps the tour
   await drag(280, 252);
   await page.mouse.up();
   await page.clock.fastForward(420);
-  await expect(selected).toHaveAccessibleName('New York');
+  await expect(selected).toHaveAccessibleName(/New York/);
   await expect(page.locator('.chat')).toBeHidden();
 
   await drag(290, 95);
-  await expect(page.locator('#board-title')).toContainText('Grand Central');
+  await expect(page.locator('#board-title')).toContainText('City Hall');
   const tracks = () =>
     world
       .locator('canvas')
@@ -254,14 +344,14 @@ test('dragging previews a moving neighbor, commits on release and keeps the tour
   expect(after[1]).not.toEqual(before[1]);
   await page.mouse.up();
   await page.clock.fastForward(900);
-  await expect(selected).toHaveAccessibleName('Washington DC');
+  await expect(selected).toHaveAccessibleName(/Washington DC/);
   await expect(page.locator('#board-title')).toContainText('Smithsonian');
   await page.clock.fastForward(3400);
   await expect(page.locator('.riders [aria-pressed=true]')).toHaveAccessibleName('Ana & Kit');
   await drag(70, 245);
   await page.mouse.up();
   await page.clock.fastForward(900);
-  await expect(selected).toHaveAccessibleName('New York');
+  await expect(selected).toHaveAccessibleName(/New York/);
   await expect(page.getByRole('button', { name: 'Pause city tour' })).toBeVisible();
 });
 
@@ -277,7 +367,7 @@ test('a touch swipe starting on a speech bubble changes cities without choosing 
   // Native touch transfers implicit pointer capture from the button to the scene.
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  const bubble = (await page.locator('.questions button').last().boundingBox())!;
+  let bubble = (await page.locator('.questions button:visible').boundingBox())!;
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dx: number) =>
     session.send('Input.dispatchTouchEvent', {
       type,
@@ -289,9 +379,26 @@ test('a touch swipe starting on a speech bubble changes cities without choosing 
   await touch('touchMove', 165);
   await touch('touchEnd', 165);
   await page.clock.fastForward(1000);
-  await expect(page.locator('.regions [aria-pressed=true]')).toHaveAccessibleName('Washington DC');
+  await expect(page.locator('.place')).toHaveAccessibleName(/Washington DC/);
   await expect(page.locator('.riders [aria-pressed=true]')).toHaveCount(0);
   await expect(page.locator('.chat')).toBeHidden();
+  // The close-up must travel with the station, even when the swipe begins on the answer.
+  await page.clock.fastForward(3500);
+  await page.clock.fastForward(3800);
+  const answer = page.locator('.moment .answer');
+  await expect(answer).toContainText('New Carrollton');
+  bubble = (await answer.boundingBox())!;
+  await touch('touchStart', 0);
+  await touch('touchMove', 30);
+  await touch('touchMove', 140);
+  await page.clock.runFor(90);
+  expect((await answer.boundingBox())!.x).toBeLessThan(bubble.x - 100);
+  await touch('touchEnd', 140);
+  await page.clock.fastForward(1000);
+  await expect(page.locator('.place')).toHaveAccessibleName(/SF Bay Area/);
+  await expect(page.locator('.moment')).toBeHidden();
+  await expect(page.locator('#trip-panel')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Pause city tour' })).toBeVisible();
 });
 
 test('take over in the cabin, switch riders and cities, and resume without losing the current ride', async ({
@@ -302,11 +409,12 @@ test('take over in the cabin, switch riders and cities, and resume without losin
   await page.route('**/mcp', (route) => reply(route, { status: 'unavailable' }));
   await page.goto('/');
   await page.clock.runFor(60);
-  await page.clock.fastForward(3500);
+  await page.locator('.riders').getByRole('button', { name: 'Maya' }).click();
   await expect(page.locator('.stamp')).toContainText('Replay');
+  await page.getByRole('button', { name: 'Resume tour' }).click();
   await expect(page.locator('#trip-panel')).toBeHidden();
   await page.clock.fastForward(8500);
-  await expect(page.locator('.scene-tag')).toContainText('Maya / On the');
+  await expect(page.locator('.scrub')).toHaveAttribute('aria-valuetext', /On the/);
   const rider = page.locator('.riders [aria-pressed=true]');
   const world = page.locator('.world');
   const bounds = (await world.boundingBox())!;
@@ -321,8 +429,8 @@ test('take over in the cabin, switch riders and cities, and resume without losin
   await page.clock.fastForward(30000);
   await page.keyboard.press('Escape');
   await expect(chat).toBeHidden();
-  await expect(page.locator('.scene-tag')).toContainText('Maya / On the');
-  await page.locator('.riders').getByText('Jo').click();
+  await expect(page.locator('.scrub')).toHaveAttribute('aria-valuetext', /On the/);
+  await page.locator('.riders').getByRole('button', { name: 'Jo' }).click();
   await expect(rider).toHaveAccessibleName('Jo');
   await expect(page.locator('#board-title')).toContainText('City Hall');
   await page.getByRole('button', { name: 'Ask on board' }).click();
@@ -330,14 +438,15 @@ test('take over in the cabin, switch riders and cities, and resume without losin
   await expect(rider).toHaveAccessibleName('Jo');
   await expect(page.getByRole('button', { name: 'Continue ride' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume tour' }).click();
-  await expect(page.locator('.scene-tag')).toContainText('Jo / Reply on the');
+  await expect(page.locator('.scrub')).toHaveAttribute('aria-valuetext', /Reply on the/);
   await page.clock.fastForward(9600);
   await page.clock.fastForward(2800);
-  await expect(page.locator('.regions [aria-pressed=true]')).toHaveAccessibleName('Washington DC');
+  await expect(page.locator('.place')).toHaveAccessibleName(/Washington DC/);
+  await page.locator('.place').click();
   await page.getByRole('button', { name: 'SF Bay Area' }).click();
   await page.clock.fastForward(40000);
   await expect(page.locator('.questions button:visible')).toHaveCount(4);
-  await expect(page.locator('.regions [aria-pressed=true]')).toHaveAccessibleName('SF Bay Area');
+  await expect(page.locator('.place')).toHaveAccessibleName(/SF Bay Area/);
   await expect(page.getByRole('button', { name: 'Pause station' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume tour' }).click();
   await page.clock.fastForward(3500);
@@ -371,9 +480,10 @@ test('the poster and board share a request, hold the city while reading, and rec
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('list')).toContainText('12:55 PM');
   await page.locator('.place').click();
-  await page.setViewportSize({ width: 1280, height: 220 });
+  // Use the wrapped mobile footer to scroll the entire scene out of view.
+  await page.setViewportSize({ width: 390, height: 150 });
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect(page.locator('#trip')).not.toBeInViewport();
+  await expect(page.locator('.world')).not.toBeInViewport();
   await page.clock.runFor(100);
   await page.clock.fastForward(60_000);
   expect(calls).toBe(4);
@@ -393,6 +503,8 @@ test('copy the endpoint and choose a client by keyboard without leaving the page
     });
   });
   await page.goto('/');
+  const connect = page.getByRole('link', { name: 'Connect', exact: true }).first();
+  await connect.click();
   await page.getByRole('button', { name: 'Copy URL' }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -402,13 +514,13 @@ test('copy the endpoint and choose a client by keyboard without leaving the page
   expect(prompt).toContain('https://transitmcp.com/mcp');
   expect(prompt).toContain('Streamable HTTP');
   expect(prompt).toContain('Verify the connection');
-  const connect = page.getByRole('link', { name: 'Connect', exact: true }).first();
-  await connect.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute(
     'href',
     /^https:\/\/chatgpt\.com\//,
   );
+  expect(prompt).toContain('City Hall');
+  await dialog.getByText('Manual setup').click();
   await dialog.getByRole('tab', { name: 'Cursor' }).press('ArrowRight');
   await expect(dialog.getByRole('tab', { name: 'Codex CLI' })).toBeFocused();
   await dialog.getByRole('tabpanel').getByRole('button').click();
@@ -420,31 +532,77 @@ test('copy the endpoint and choose a client by keyboard without leaving the page
   await expect(connect).toBeFocused();
 });
 
+test('the 4 vs 6 comparison keeps the recorded fallback separate from the live board', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 500));
+  await page.route('**/mcp', (route) => reply(route, subway));
+  await page.goto('/');
+  await page.locator('.place').click();
+  await page.getByRole('button', { name: 'Compare the 4 and 6' }).click();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  await expect(page.locator('.replay-bubble')).toContainText('City Hall first?');
+  const local = page.getByRole('button', { name: /Ride the 6 local/ });
+  const express = page.getByRole('button', { name: /Ride the 4 express/ });
+  await page.clock.fastForward(6200);
+  await page.getByRole('button', { name: 'Pause journey' }).click();
+  await local.click();
+  await expect(page.locator('.replay-bubble')).toContainText('Five stops to City Hall');
+  await page.getByRole('button', { name: 'Both trains' }).click();
+  await express.click();
+  await expect(page.locator('.replay-bubble')).toContainText('City Hall is the next stop');
+  const platform = page.locator('.world canvas');
+  const frozen = await platform.screenshot();
+  await page.clock.fastForward(30_000);
+  expect(await platform.screenshot()).toEqual(frozen);
+  await page.locator('.replay-bubble').click();
+  await expect(page.locator('.stamp')).toContainText('Replay');
+  await expect(page.locator('.sources')).toContainText('1:35:39 PM');
+  await expect(page.locator('#readings [aria-current]')).toContainText('1:34:19 PM');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(express).toBeFocused();
+  await page.locator('.place').click();
+  await expect(page.locator('.board')).toContainText('12:54 PM');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.replay-bubble')).toContainText('Take the 4');
+  await page.getByRole('button', { name: 'Resume tour' }).click();
+  await page.clock.fastForward(11000);
+  await page.clock.fastForward(2800);
+  await expect(page.locator('.place')).toHaveAccessibleName(/Washington DC/);
+});
+
 test('Jo can change trains, see the doors close and compare recorded arrivals on board', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/mcp', (route) => reply(route, { status: 'unavailable' }));
   await page.goto('/');
-  await page.locator('.place').click();
-  await page.getByRole('button', { name: 'Play the 4 vs 6' }).click();
+  await page.locator('.riders').getByRole('button', { name: 'Jo' }).click();
   await expect(page.locator('.stamp')).toContainText('Replay');
-  await page.getByRole('button', { name: 'Board the 6 instead' }).click();
+  await page.getByRole('button', { name: 'What about the 4?' }).click();
   const slider = page.getByRole('slider');
   await page.getByRole('button', { name: 'Board', exact: true }).click();
   const platform = page.locator('.world canvas');
   const open = await platform.screenshot();
   for (let i = 0; i < 9; i++) await slider.press('ArrowRight');
-  await expect(page.locator('.scene-tag')).toContainText('Doors closing');
+  await expect(page.locator('.scrub')).toHaveAttribute('aria-valuetext', /Doors closing/);
   expect(await platform.screenshot()).not.toEqual(open);
   await page.getByRole('button', { name: 'Ask on board' }).click();
-  await expect(page.locator('.say')).toContainText('1 min 20 sec');
+  await expect(page.locator('.say')).toContainText('3 min 23 sec');
   await expect(page.getByText('Overhead', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Arrive' }).click();
-  await expect(page.locator('.location')).toHaveText('City Hall');
+  await expect(slider).toHaveAttribute('aria-valuetext', /City Hall/);
   await page.locator('.data').click();
-  await expect(page.locator('#readings [aria-current]')).toContainText('1:35:39 PM');
-  await page.getByRole('button', { name: 'All riders' }).click();
+  await expect(page.locator('#readings [aria-current]')).toContainText('11:36:00 AM');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '4 vs 6' }).click();
+  await expect(page.getByRole('button', { name: 'Play journey' })).toBeVisible();
+  await page.getByRole('button', { name: /Ride the 6 local/ }).click();
+  await expect(page.locator('.replay-bubble')).toContainText('Five stops to City Hall');
+  await expect(page.getByRole('button', { name: 'Play journey' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.questions button:visible')).toHaveCount(4);
   await page.locator('.place').click();
-  await expect(page.locator('.questions button')).toHaveCount(4);
   await expect(page.getByRole('status')).toContainText('No live predictions');
 });
 
@@ -490,12 +648,12 @@ test('selecting Jo uses City Hall predictions and compares by arrival, even when
     );
   });
   await page.goto('/');
-  await page.getByRole('button', { name: /Jo · City Hall/ }).click();
+  await page.locator('.riders').getByRole('button', { name: 'Jo' }).click();
   await expect(page.locator('.stamp')).toContainText('Snapshot');
   await expect(page.locator('.conversation')).toContainText('The downtown 4');
   await page.getByRole('button', { name: 'Board the 6 instead' }).click();
   await expect(page.locator('.conversation')).toContainText('1 min later');
-  await expect(page.locator('.location')).toContainText('Union Sq');
+  await expect(page.locator('#board-title')).toContainText('Union Square');
 });
 
 test('a connection uses arrival order and recalculates the walk and the missed-train backup', async ({
@@ -510,9 +668,9 @@ test('a connection uses arrival order and recalculates the walk and the missed-t
     }),
   );
   await page.goto('/');
-  await page.locator('.riders').getByText('Maya').click();
-  await expect(page.locator('.say')).toContainText('12:58 PM');
-  await page.locator('.say').click();
+  await page.locator('.riders').getByRole('button', { name: 'Maya' }).click();
+  await expect(page.locator('.conversation')).toContainText('12:58 PM');
+  await page.locator('.moment .request').click();
   const chat = page.locator('.chat');
   await expect(chat.locator('p')).toContainText('uptown 4');
   await expect(chat.locator('p')).toContainText('2 min to spare');
@@ -522,7 +680,7 @@ test('a connection uses arrival order and recalculates the walk and the missed-t
   await expect(chat.locator('p')).toContainText('uptown 5');
   await expect(chat.locator('p')).toContainText('2 min late');
   await page.keyboard.press('Escape');
-  await page.locator('.branch').click();
+  await page.locator('.moment .choose').click();
   await page.locator('.aboard').click();
   await expect(page.locator('.say')).toContainText('4 min late');
 });
@@ -536,9 +694,9 @@ test('coffee before daycare pickup requires a departure after the break and time
     reply(route, { ...subway, departures: [departure('6', 2, 6, 2), departure('6', 6, 12, 2)] }),
   );
   await page.goto('/');
-  await page.locator('.riders').getByText('Eli').click();
-  await expect(page.locator('.say')).toContainText('Daycare pickup');
-  await page.locator('.say').click();
+  await page.locator('.riders').getByRole('button', { name: 'Eli' }).click();
+  await expect(page.locator('.moment .request')).toContainText('Daycare pickup');
+  await page.locator('.moment .request').click();
   await expect(page.locator('.chat p')).toContainText('5 min to spare');
   await page
     .locator('.chat')
@@ -564,15 +722,16 @@ test('meeting a friend at Smithsonian checks the sign and only suggests a later 
     }),
   );
   await page.goto('/');
+  await page.locator('.place').click();
   await page.getByRole('button', { name: 'Washington DC' }).click();
-  await page.locator('.riders').getByText('Ana & Kit').click();
-  await expect(page.locator('.say')).toContainText('New Carrollton');
-  await page.locator('.say').click();
+  await page.locator('.riders').getByRole('button', { name: 'Ana & Kit' }).click();
+  await expect(page.locator('.moment .request')).toContainText('New Carrollton');
+  await page.locator('.moment .request').click();
   await expect(page.locator('.chat p')).toContainText('Skip the one marked Vienna');
   await page.locator('.chat .another').click();
   await expect(page.locator('.chat p')).toContainText('Orange in 8 min to New Carrollton');
   await page.keyboard.press('Escape');
-  await page.locator('.riders').getByText('Nina').click();
+  await page.locator('.riders').getByRole('button', { name: 'Nina' }).click();
   await expect(page.locator('.conversation')).toContainText('8 cars');
   await page.locator('.aboard').click();
   await expect(page.locator('.say')).toContainText('how full');
@@ -604,34 +763,55 @@ test('the pickup text keeps the observed Muni car and stop without inventing an 
     }),
   );
   await page.goto('/');
+  await page.locator('.place').click();
   await page.getByRole('button', { name: 'SF Bay Area' }).click();
-  await page.locator('.riders').getByText('Kai').click();
-  await expect(page.locator('.say')).toContainText('Ocean Beach');
-  await page.locator('.say').click();
+  await page.locator('.riders').getByRole('button', { name: 'Kai' }).click();
+  await expect(page.locator('.moment .request')).toContainText('Ocean Beach');
+  await page.locator('.moment .request').click();
   await expect(page.locator('.chat p')).toContainText('9:37 AM PST');
   await page.locator('.chat .another').click();
   await expect(page.locator('.chat p')).toHaveText(
     '“I’ll meet you at Ocean Beach. Text me when you get off #2090.”',
   );
   await page.keyboard.press('Escape');
-  await page.locator('.riders').getByText('Leo').click();
+  await page.locator('.riders').getByRole('button', { name: 'Leo' }).click();
   await expect(page.locator('.conversation')).toContainText('2 min old');
   await expect(page.locator('.conversation')).toContainText('One location can’t show a delay');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('tapping either train follows the corresponding platform rider', async ({ page }) => {
+test('tapping a person on the platform opens that rider and Back restores the previous choice', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/mcp', (route) => reply(route, { status: 'unavailable' }));
   await page.goto('/');
   const world = page.locator('.world');
-  const box = await world.boundingBox();
-  for (const [y, name] of [
-    [0.62, 'Eli'],
-    [0.86, 'Jo'],
-  ] as const) {
-    await world.click({ position: { x: box!.width * 0.44, y: box!.height * y } });
-    await expect(page.locator('.scene-tag')).toContainText(name);
-    await page.locator('.back').click();
-  }
+  const box = (await world.boundingBox())!;
+  await world.click({ position: { x: box.width * 0.385, y: box.height * 0.78 } });
+  await expect(page.locator('.riders [aria-pressed=true]')).toHaveAccessibleName('Jo');
+  await expect(page.locator('.moment .answer')).toContainText('Take the 5');
+  await page.locator('.moment .choose').click();
+  await expect(page.locator('.moment .request')).toHaveText('What about the 4?');
+  await page.locator('.riders').getByRole('button', { name: 'Eli' }).click();
+  await expect(page.locator('.moment .request')).toContainText('Daycare pickup');
+  await page.goBack();
+  await expect(page.locator('.moment .request')).toHaveText('What about the 4?');
+  await expect(page.locator('.riders [aria-pressed=true]')).toHaveAccessibleName('Jo');
+});
+
+test('a shared DC rider opens directly and Connect carries their question without losing the ride', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/mcp', (route) => reply(route, { status: 'unavailable' }));
+  await page.goto('/#dc/ana-kit');
+  await expect(page.locator('.moment .request')).toContainText('New Carrollton');
+  await page.getByRole('link', { name: 'Connect', exact: true }).first().click();
+  await expect(page.locator('#connect-question')).toContainText('New Carrollton');
+  await expect(page.locator('#agent-prompt')).toContainText('Smithsonian');
+  await expect(page.locator('#agent-prompt')).not.toContainText('Union Square');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.moment .request')).toContainText('New Carrollton');
+  await expect(page.getByRole('button', { name: 'Play journey' })).toBeVisible();
 });

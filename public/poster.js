@@ -1,6 +1,5 @@
-// A camera into a 640-unit-high street and station. The same journey clock
-// drives the cutaway, walkers, doors and the onboard scene.
-import { cities } from './stories.js';
+// The street film, carriage interior and optional train race use one canvas.
+import { cityFilm } from './city.js';
 const rides = [
   { color: '#ee4f29', hair: '#49292a', skin: '#b16741' },
   { color: '#287aca', hair: '#191f28', skin: '#e4a174' },
@@ -9,10 +8,12 @@ const rides = [
 ];
 export function createPoster(canvas) {
   const context = canvas.getContext('2d', { alpha: false });
-  let c = context;
-  const H = 640;
   const people = [];
-  let W, D, px, night, city, person, alt, story, reading;
+  const film = cityFilm(context, people);
+  const c = context;
+  const H = 640;
+
+  let W, D, px, night, city, person, alt, story;
   const choice = () => story?.options[alt];
   const clamp = (v, l = 0, h = 1) => Math.min(h, Math.max(l, v));
   const mix = (a, b, p) => a + (b - a) * p;
@@ -22,25 +23,13 @@ export function createPoster(canvas) {
   }
   const pct = (t, a, b) => ease((t - a) / (b - a));
   const flip = (v, n) => ((v % n) + n) % n;
-  function random(seed) {
-    return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-  }
-  const view = { left: 0, up: 0, k: 1 };
-  const at = (x, y) => [(x - view.left) * view.k * px, (y - view.up) * view.k * px];
-  const project = (i) =>
-    [
-      [W * 0.238, 262],
-      [W * 0.74, 449],
-      [W * 0.277, 595],
-      [W * 0.823, 262],
-    ][i];
   const ink = '#162d39',
     deep = '#0c1e2b',
     metal = '#547480',
     cream = '#fff2ce',
     coral = '#e75630',
     green = '#008454';
-  let sky, pavement, glass, ground, tiles, lights;
+  let ground, tiles, lights;
   function rect(x, y, w, h, color, r = 0) {
     c.fillStyle = color;
     if (!r) c.fillRect(x, y, w, h);
@@ -115,14 +104,11 @@ export function createPoster(canvas) {
   }
   function setColors() {
     night = getComputedStyle(canvas).colorScheme === 'dark';
-    sky = night ? '#203c56' : '#f8eace';
-    pavement = night ? '#657983' : '#e6cda1';
-    glass = night ? '#e8b470' : '#355163';
     ground = night ? '#50616a' : '#a9aaa1';
     tiles = night ? '#83959c' : '#e4dfcc';
     lights = night ? '#ffdc82' : '#ffe7b0';
   }
-  let crowdSize = 14;
+
   const crowd = [
     '#274961',
     '#cf5129',
@@ -184,7 +170,9 @@ export function createPoster(canvas) {
     }
     if (i === 2) {
       dot(-5, -48, 5, hair);
-      rect(-6, -46, 13, 2.5, '#d89b2b');
+      line('#f1572a', 1.8, -4, -41, -4, -47, 0, -49);
+      dot(-4, -40, 3, '#f1572a');
+      dot(-4, -40, 1.7, '#bc3920');
     }
     if (i === 3) {
       // A sun hat, a rolled map, and a camera hanging from a neck strap.
@@ -231,446 +219,9 @@ export function createPoster(canvas) {
     if (cycle > 2 && cycle < 2.18) dot(18, lens - 5, 2.8, cream);
     c.restore();
   }
-  function tourists(x, y, t) {
-    companion(x + 28, y - 2, t, false, -1);
-    pedestrian(x, y, 3, t, false, -1, 1.04, true);
-  }
-  function tree(x, y, s, seed) {
-    transform(x, y, s);
-    const r = random(seed),
-      leaves = night ? ['#183e42', '#29585a', '#48716b'] : ['#306560', '#599171', '#8fad66'];
-    oval(9, 0, 32, 5, '#17354442');
-    rect(-4, -63, 8, 64, '#65432e');
-    line('#5b4531', 4, -2, -23, 15, -54);
-    for (let i = 0; i < 33; i++) {
-      const a = r() * 6.28,
-        rad = r() * 31;
-      dot(rad * Math.cos(a), -62 + rad * Math.sin(a), 8 + r() * 12, leaves[i < 18 ? 0 : i < 27 ? 1 : 2]);
-    }
-    for (let i = 0; i < 38; i++) rect(-26 + r() * 51, -88 + r() * 49, 3, 2, leaves[i % 3]);
-    c.restore();
-  }
-  function cab(x, y, s, d, color, t) {
-    transform(x, y, s, d);
-    oval(3, 0, 48, 4, '#12263252');
-    rect(-45, -21, 92, 18, color, 4);
-    path(color, -34, -20, -21, -34, 16, -34, 33, -20);
-    path('#244754', -29, -21, -19, -31, -4, -31, -4, -21);
-    path('#244754', -1, -31, 15, -31, 28, -21, -1, -21);
-    rect(-45, -10, 92, 4, '#263944');
-    for (const xx of [-27, 27]) {
-      dot(xx, -6, 8, deep);
-      dot(xx, -6, 4, '#819196');
-      dot(xx + Math.sin(t * 22) * 2, -6 + Math.cos(t * 22) * 2, 1, cream);
-    }
-    if (color === '#f4ad21') {
-      rect(-9, -39, 18, 5, '#ffe7ae', 1);
-      dot(3, -16, 5, ink);
-      text('T', 3, -15.6, 7, '#f4ad21', 'center');
-    }
-    rect(39, -18, 8, 4, lights, 1.4);
-    rect(-45, -18, 4, 4, coral);
-    c.restore();
-  }
-  const background = document.createElement('canvas');
-  let cached;
-  function street(t, arrived, dest) {
-    const key = city + (arrived ? person : 'start');
-    if (cached !== key) {
-      c = background.getContext('2d');
-      c.setTransform(D * px, 0, 0, D * px, 0, 0);
-      buildings(arrived);
-      station(dest);
-      c = context;
-      cached = key;
-    }
-    c.drawImage(background, 0, 0, W, H);
-    if (view.up > 280) return;
-    // A flock crosses the skyline above the traffic.
-    if (view.up < 85) {
-      clip(W * 0.296, 0, W * 0.451, 85);
-      const x = flip(t * 33, W + 130) - 60;
-      for (let i = 0; i < 3; i++) {
-        const y = 46 + 9 * Math.sin(t * 0.5 + i) + i * 4;
-        const a = x - 24 * i,
-          lift = Math.sin(t * 6 + i * 2) * 3 - 1;
-        line(night ? '#f9e9c8' : '#493b37', 1.6, a - 6, y + lift, a, y + 1.5, a + 6, y + lift);
-      }
-      c.restore();
-    }
-    clip(W * 0.292, 166, W * 0.512, 44);
-    cab(flip(W * 0.62 - t * 77, W + 120) - 60, 185, 0.61, -1, '#dcdcd1', t);
-    cab(flip(W * 0.56 + t * 94, W + 120) - 60, 206, 0.86, 1, '#f4ad21', t);
-    c.restore();
-    for (let j = 0; j < crowdSize / 2; j++) {
-      const d = j % 2 ? 1 : -1;
-      pedestrian(
-        flip(j * 159 + 62 + t * (16 + (j % 4) * 3) * d, W + 40) - 20,
-        227 + ((j * 17) % 13),
-        -j - 1,
-        t,
-        true,
-        d,
-        0.66 + 0.06 * (j % 3),
-      );
-    }
-
-    if (!arrived && person !== 0) pedestrian(0.238 * W, 262, 0, t, false, 1, 1.04, true);
-    if (!arrived && person !== 3) tourists(0.823 * W, 262, t);
-  }
-  function landmarks() {
-    if (city === 'dc') {
-      const stone = night ? '#bfb498' : '#f8e5ba';
-      const x = W * 0.62;
-      rect(x - 84, 113, 168, 54, stone);
-      dot(x, 101, 44, stone);
-      rect(x - 44, 98, 88, 38, stone);
-      rect(x - 8, 42, 16, 24, stone);
-      rect(x - 2, 23, 4, 21, ink);
-      rect(x - 50, 102, 100, 5, ink);
-      for (let j = -3; j <= 3; j++) rect(x + 10 * j - 2, 85, 5, 12, metal);
-      for (let j = -7; j <= 7; j++) rect(x + 10 * j - 3, 122, 6, 42, metal);
-      path(stone, x - 80, 123, x, 97, x + 80, 123);
-      const m = W * 0.409;
-      path(stone, m - 12, 168, m - 8, 34, m, 12, m + 8, 34, m + 12, 168);
-      path('#b99370', m, 168, m, 12, m + 8, 34, m + 12, 168);
-    } else {
-      rect(0, 139, W, 31, '#598b9b');
-      const red = '#c33f25';
-      const a = W * 0.377,
-        b = 0.69 * W;
-      for (const x of [a, b]) {
-        for (const dx of [-11, 11]) rect(x + dx - 3, 19, 7, 147, red);
-        for (let y = 28; y < 128; y += 26) rect(x - 10, y, 21, 6, red);
-      }
-      for (let k = -1; k < 2; k++) {
-        const start = a + (b - a) * k;
-        for (let j = 1; j <= 36; j++) {
-          const x = start + ((b - a) * j) / 36,
-            y = 23 + 78 * Math.sin((Math.PI * j) / 36);
-          line(red, 3, x - (b - a) / 36, 23 + 78 * Math.sin((Math.PI * (j - 1)) / 36), x, y);
-          line(red, 1.2, x, y, x, 120);
-        }
-      }
-      rect(0, 120, W, 8, red);
-    }
-  }
-  function buildings(arrived) {
-    const r = random(9426 + (arrived ? person + 30 : 0)),
-      hu = night ? '#f4ae67' : '#ec502d',
-      esb = W * (arrived ? 0.41 : 0.56);
-    rect(0, 0, W, 280, grad(0, 180, sky, night ? '#b16c58' : '#ffc88b'));
-    if (night) for (let i = 0; i < 50; i++) dot(r() * W, r() * 110, 0.8, cream);
-    dot(esb + 18, 85, 72, hu);
-    for (let j = 0; j < 5; j++) {
-      const u = flip(j * 276 + 42, W + 130) - 130;
-      path('#fff1d565', u, 24 + j * 12, u + 100, 23 + j * 12, u + 42, 20 + j * 12);
-    }
-    for (let j = 0; j < 3; j++)
-      for (let x = -5; x < W; ) {
-        const w = 14 + r() * 37,
-          h = 39 + r() * 78 * (1 - j * 0.2),
-          y = 179 - h;
-        const col = (night ? ['#55586b', '#334755', '#243940'] : ['#e9b590', '#ad9090', '#637f89'])[j];
-        rect(x, y, w, h, col);
-        rect(x + w * 0.68, y, w * 0.32, h, '#1824402b');
-        if (r() > 0.4) rect(x + 4, y - 6, w * 0.35, 7, col);
-        if (j > 0)
-          for (let a = x + 3; a < x + w - 5; a += 6)
-            for (let b = y + 4; b < 176; b += 8)
-              if (r() > 0.39) rect(a, b, 2.5, 4, r() > 0.48 ? lights : '#19354568');
-        x += w + 2;
-      }
-    if (city !== 'nyc') landmarks();
-    else {
-      for (const [w, y] of [
-        [1, 5],
-        [2, 21],
-        [4, 33],
-        [9, 41],
-        [13, 55],
-        [19, 69],
-        [26, 120],
-      ]) {
-        rect(esb - w, y, w * 2, 157 - y, metal);
-        rect(esb + 1, y, w - 1, 157 - y, ink);
-        if (w > 4)
-          for (let j = 3 - w; j < w; j += 4)
-            rect(esb + j, y + 3, 1.1, 142 - y, night ? '#f6c475' : '#b2c7be');
-      }
-      dot(esb, 5, 1.6, coral);
-      if (arrived && (person === 0 || person === 3)) {
-        const stone = night ? '#737a7d' : '#d2a979';
-        transform(0.54 * W, 168, Math.min(1, W / 820));
-        rect(-199, -67, 393, 71, stone);
-        rect(-138, -93, 276, 99, stone);
-        path(stone, -140, -94, 0, -133, 140, -94);
-        line('#694b3c', 4, -140, -94, 0, -133, 140, -94);
-        for (const x of [-80, 0, 80]) {
-          dot(x, -51, 28, ink);
-          rect(x - 28, -51, 56, 56, ink);
-          for (let j = -20; j <= 20; j += 8) rect(x + j, -68, 3, 68, '#edb966');
-          rect(x - 30, -22, 60, 4, stone);
-          rect(x - 30, -46, 60, 4, stone);
-        }
-        dot(0, -115, 24, ink);
-        dot(0, -115, 20, cream);
-        line(ink, 2.6, 7, -127, 0, -115, -10, -101);
-        rect(-140, -95, 280, 6, '#846246');
-        text('GRAND  CENTRAL', 0, -84, 10, ink, 'center');
-        c.restore();
-      }
-      if (arrived && person === 2) {
-        rect(0, 137, W, 33, '#588094');
-        for (let k = 0; k < 54; k++) rect(r() * W, 138 + r() * 28, r() * 27, 1, '#ffc575');
-        const a = W * 0.384,
-          b = W * 0.698;
-        for (let j = -1; j < 2; j++) {
-          const span = b - a;
-          let prev = a + j * span;
-          for (let k = 1; k <= 30; k++) {
-            const x = prev + span / 30,
-              y = 22 + 85 * Math.sin((Math.PI * k) / 30);
-            line(ink, 2.2, prev, 22 + 85 * Math.sin((Math.PI * (k - 1)) / 30), x, y);
-            line(ink, 1.25, x, y, x, 122);
-            prev = x;
-          }
-        }
-        for (const x of [a, b]) {
-          rect(x - 26, 14, 52, 140, '#885b43');
-          rect(x - 25, 18, 43, 131, '#b07850');
-          rect(x - 29, 11, 58, 9, '#6b4939');
-          for (const dx of [-11, 10])
-            path('#2d434d', x + dx - 8, 119, x + dx - 8, 55, x + dx, 39, x + dx + 8, 55, x + dx + 8, 119);
-        }
-        rect(0, 120, W, 8, ink);
-        rect(0, 120, W, 2, cream);
-      }
-    }
-    rect(0, 170, W, 40, '#59676d');
-    rect(0, 194, W, 2, '#f3d9a8');
-    for (let x = 0; x < W; x += 47) rect(x, 185, 27, 2.7, '#d8d1b5');
-    for (let x = -35; x <= 35; x += 10)
-      path(
-        '#ddd7c2',
-        W * 0.432 + x,
-        168,
-        W * 0.432 + x + 5,
-        168,
-        W * 0.432 + x + 12,
-        210,
-        W * 0.432 + x + 4,
-        210,
-      );
-    rect(0, 211, W, 78, pavement);
-    rect(0, 209, W, 4, '#fff2cf');
-    for (let x = -50; x < W; x += 48) line('#39444433', 1, x, 211, x + 9, 284);
-    for (let y = 222; y < 286; y += 17) rect(0, y, W, 1, '#3e444429');
-    function brownstone(x, w, l) {
-      const brick = night
-          ? '#584549'
-          : city === 'dc'
-            ? '#bd9d75'
-            : city === 'bay'
-              ? l
-                ? '#639c96'
-                : '#af7566'
-              : l
-                ? '#ba6040'
-                : '#b9744a',
-        shadow = night ? '#392f38' : '#874632';
-      rect(x, -10, w, 225, brick);
-      rect(x + w - 7, 0, 8, 217, shadow);
-      for (let y = 9; y < 124; y += 6)
-        for (let xx = x + 5; xx < x + w - 13; xx += 15) if (r() < 0.26) rect(xx, y, 10, 3, '#ffbf8e47');
-      const n = Math.max(2, Math.floor(w / 49)),
-        step = w / n;
-      for (let i = 0; i < n; i++) {
-        const a = x + i * step + step * 0.22;
-        for (const y of [-24, 41]) {
-          rect(a - 3, y - 4, step * 0.58 + 6, 53, shadow);
-          rect(a, y, step * 0.58, 44, glass);
-          rect(a, y, step * 0.58, 6, ink);
-          rect(a + step * 0.29, y, 2, 44, ink);
-          rect(a, y + 20, step * 0.58, 2, brick);
-          rect(a - 4, y + 44, step * 0.58 + 8, 4, '#d9af83');
-          rect(a - 2, y - 4, step * 0.58 + 4, 4, '#d9af83');
-        }
-      }
-      const start = x + (l ? w * 0.56 : 8),
-        end = start + step * 1.47;
-      for (let j = 0; j < 2; j++) {
-        const f = 18 + j * 61;
-        line(ink, 3, start, f, end, f);
-        line(ink, 1.4, start, f - 18, end, f - 18);
-        for (let a = start; a <= end; a += 6) rect(a, f - 18, 1.6, 20, ink);
-        line(ink, 2, start + 7, f, end - 10, f - 61);
-        line(ink, 1.5, start + 17, f, end, f - 61);
-      }
-      rect(x, 104, w, 114, l ? '#215354' : '#833e30');
-      rect(x - 3, 99, w + 6, 6, ink);
-      rect(x + 5, 128, w - 10, 85, ink);
-      for (let xx = x + 9; xx < x + w - 29; xx += 29) {
-        rect(xx, 141, 25, 57, l ? '#d59458' : glass);
-        path('#fff9d73f', xx, 151, xx + 20, 151, xx + 6, 192, xx, 192);
-        rect(xx, 166, 25, 3, ink);
-        rect(xx, 186, 25, 3, ink);
-        for (let i = 0; i < 4; i++) rect(xx + i * 6, 178 + r() * 4, 4, 7, cream);
-      }
-      if (l) {
-        rect(x + 15, 144, 44, 71, '#174243');
-        rect(x + 20, 151, 34, 48, glass);
-        for (let i = 0; i < w + 5; i += 11) {
-          const a = x - 3 + i,
-            b = i % 22 === 0 ? '#ec5030' : '#ffe8bd';
-          path(b, a, 128, a + 11, 128, a + 14, 150, a + 3, 150);
-          rect(a + 3, 148, 11, 9, b, 2);
-        }
-      } else {
-        rect(x - 5, 126, w + 6, 21, '#264744');
-        rect(x - 5, 145, w + 6, 5, cream);
-      }
-      const shop =
-        city === 'dc'
-          ? l
-            ? 'MUSEUM'
-            : 'GALLERY'
-          : city === 'bay'
-            ? l
-              ? 'BAKERY'
-              : 'RECORDS'
-            : l
-              ? arrived
-                ? ['VANDERBILT', 'PARK  AVE', 'CITY  HALL', 'VANDERBILT'][person]
-                : 'UNION   CAFÉ'
-              : arrived
-                ? 'NEWS'
-                : 'BOOKS';
-      text(shop, x + w / 2, 116, 16, '#ffe9ba', 'center', 750, w - 14);
-    }
-    brownstone(-8, W * 0.292 + 8, true);
-    brownstone(W * 0.805, W * 0.195 + 4, false);
-    tree(W * 0.32, 226, 0.95, 537);
-    tree(W * 0.79, 223, 0.82, 323);
-    const a = 0.48 * W,
-      b = 0.67 * W;
-    path('#866948', a, 241, b, 241, b + 10, 271, a - 9, 271);
-    rect(a, 240, b - a, 30, ink);
-    rect(a - 1, 201, b - a + 4, 29, '#142731');
-    text(
-      city === 'dc' ? 'Metro' : city === 'bay' ? 'Muni' : 'Subway',
-      a + 6,
-      215,
-      16,
-      '#fff9e7',
-      'left',
-      650,
-      b - a - 63,
-    );
-    (arrived && city === 'nyc' && person === 1 ? [6] : cities[city].routes).forEach((n, i) =>
-      bullet(n, b - 44 + i * 16, 215, 7.3),
-    );
-    for (let x of [a, b]) {
-      rect(x - 2, 186, 5, 81, '#235856');
-      dot(x + 1, 186, 10, '#eff4da');
-      dot(x + 1, 183, 8, green);
-      rect(x - 8, 184, 18, 3, cream);
-    }
-    for (let i = 0; i < 6; i++) rect(a + 4, 246 + i * 4, b - a - 8, 1.6, '#637573');
-    for (let j = 0; j < 3; j++) {
-      const x = 10 + j * 14;
-      rect(x, 228, 12, 16, '#a85236', 1);
-      for (let k = -1; k <= 1; k++) dot(x + 6 + k * 3, 225 + k * 4, 5, '#3c7560');
-    }
-    rect(0, 275, W, 10, ink);
-    rect(0, 275, W, 2, '#fff0cc');
-  }
-  function stationName(x, y, max, name) {
-    rect(x, y, max, 30, '#10252f');
-    rect(x, y, max, 2, '#f7efda');
-    text(name, x + max / 2, y + 17, 17.5, '#fff4dc', 'center', 650, max - 18);
-  }
-  function station(dest) {
-    rect(0, 285, W, 355, '#0a202d');
-    for (let y of [287, 473]) {
-      const h = y === 287 ? 156 : 130;
-      rect(0, y, W, h, tiles);
-      for (let j = 0; j < h; j += 9) {
-        rect(0, y + j, W, 0.75, '#1e393e37');
-        for (let x = (j % 2) * 10; x < W; x += 21) rect(x, y + j, 1, 9, '#3954462b');
-      }
-      rect(0, y + 23, W, 7, '#1c6560');
-      rect(0, y + 31, W, 2, '#197266');
-      for (let j = 0; j < W; j += 180) {
-        rect(j + 12, y + 4, 105, 6, cream, 2);
-        rect(j + 12, y + 10, 105, 2, '#18364740');
-      }
-      rect(0, y + h - 38, W, 45, '#162f39');
-    }
-    // Leave room for the foreground columns on narrow platforms.
-    stationName(W * 0.065 + 5, 300, W * 0.31, dest || cities[city].station);
-    stationName(W * 0.664 - 5, 484, W * 0.285, dest || cities[city].station);
-    rect(0, 437, W, 33, ground);
-    rect(0, 438, W, 7, '#f3b839');
-    rect(0, 584, W, 39, ground);
-    rect(0, 585, W, 7, '#f3b839');
-    for (let j = 0; j < W; j += 6) {
-      dot(j, 441, 0.95, '#80521d');
-      dot(j, 588, 0.95, '#80521d');
-    }
-    for (let j = -20; j < W; j += 37) {
-      line('#0f365838', 1, j, 446, j + 8, 468);
-      line('#0f365838', 1, j, 592, j - 7, 622);
-    }
-    rect(0, 464, W, 12, '#0a2433');
-    rect(0, 463, W, 3, '#344f5c');
-    rect(0, 621, W, 21, deep);
-    for (let j = 0; j < W; j += 31) {
-      rect(j, 623, 4, 17, metal);
-      dot(j + 2, 627, 1, cream);
-      dot(j + 2, 636, 1, cream);
-    }
-  }
-  function stairs(t) {
-    const x0 = 0.58 * W,
-      x1 = 0.386 * W,
-      y0 = 271,
-      y1 = 447;
-    path('#122b36', x0 - 24, 271, x0 + 26, 271, x1 + 31, 449, x1 - 32, 449);
-    for (let i = 0; i < 21; i++) {
-      const x = mix(x0, x1, i / 20),
-        y = mix(y0, y1, i / 20);
-      rect(x - 22, y, 46, 10, '#375364');
-      rect(x - 22, y, 47, 3, '#a5b3ad');
-    }
-    for (let edge of [-26, 25]) {
-      line('#193543', 4, x0 + edge, 254, x1 + edge, 427, x1 + edge, 449);
-      line('#e5ddbf', 1.1, x0 + edge, 253, x1 + edge, 426);
-      for (let u = 0; u < 1; u += 0.25)
-        line(ink, 2, mix(x0, x1, u) + edge, mix(254, 427, u), mix(x0, x1, u) + edge, mix(254, 427, u) + 21);
-    }
-    const u = flip(t * 0.094, 1);
-    pedestrian(mix(x0, x1, u), mix(y0, y1, u), -2, t, true, -1, 0.75);
-  }
-  function pilaster(x, y, h, arrived) {
-    rect(x - 7, y, 14, h, '#14424b');
-    rect(x - 6, y, 4, h, '#407478');
-    rect(x - 11, y, 22, 9, '#0d2e37');
-    rect(x - 9, y + h - 9, 19, 9, '#0d2e37');
-    for (let j = 16; j < h - 14; j += 12) dot(x - 3, y + j, 1, '#9aa796');
-    rect(x - 8, y + 26, 16, 30, ink);
-    text(
-      city === 'dc' ? 'M' : city === 'bay' ? 'N' : arrived ? ['42', '28', 'BB', '42'][person] : '14',
-      x,
-      y + 41,
-      12,
-      cream,
-      'center',
-    );
-  }
   function railcar(x, y, num, dir, open, t, id, occupied = false) {
     transform(x, y, 1, dir);
-    const steel = night ? '#849ca6' : '#b5c6c6';
+    const steel = night ? '#849ca6' : city === 'bay' ? '#f5e7cc' : '#b5c6c6';
     rect(-166, -93, 332, 8, '#436170', 4);
     for (let a = -157; a < 160; a += 44) rect(a, -96, 23, 5, '#738e97', 1);
     rect(-169, -86, 338, 80, steel, 6);
@@ -678,7 +229,13 @@ export function createPoster(canvas) {
     rect(-168, -72, 336, 43, '#526d79');
     for (let j = 0; j < 5; j++) rect(-166, -27 + j * 4, 330, 2, '#607d89');
     rect(-168, -5, 337, 6, deep);
-    if (city !== 'nyc') rect(-167, -24, 334, 9, city === 'dc' ? routeColor(num) : '#be3729');
+    if (city === 'dc') {
+      rect(-168, -76, 336, 52, '#19262f');
+      rect(-167, -22, 334, 6, routeColor(num));
+    } else if (city === 'bay') {
+      rect(-167, -85, 334, 14, '#c83c27');
+      rect(-167, -30, 334, 24, '#b4392c');
+    }
     for (const xx of [-132, -49, 49, 132]) {
       rect(xx - 22, -69, 44, 36, '#d8e5d7', 4);
       rect(xx - 20, -67, 40, 32, ink, 3);
@@ -752,108 +309,203 @@ export function createPoster(canvas) {
     bullet(num, 48, -19, 10);
     c.restore();
   }
-  function train(x, y, n, dir, open, t, occupied) {
-    const first = Math.ceil((view.start - 174 - x) / 341);
-    const last = Math.floor((view.end + 174 - x) / 341);
-    for (let j = first; j <= last; j++)
-      railcar(x + j * 341, y, n, dir, open, t, Math.abs(j), occupied && j === 0);
-  }
-  function earlierLine() {
-    const selected = choice();
-    return story?.rows.find((row) => row.depart < selected.row.depart)?.badge;
-  }
-  function idleLine(row) {
-    if (!row && reading) return reading.badge;
-    const { routes } = cities[city];
-    return routes[row ? routes.length - 1 : 0];
-  }
-  function railView(t, tm) {
-    const journey = person !== -1,
-      downtown = person === 2;
-    const cross = journey && tm >= 11.75;
-    const dest =
-      cross && city === 'nyc' ? (person === 3 ? 'Grand Central' : cities.nyc.riders[person][1]) : '';
-    const door = person === 0 || person === 3 ? 0.54 * W : person === 1 ? 0.74 * W : W * 0.277;
-
-    const active = choice();
-    street(t, cross, dest);
-    const opening =
-      pct(tm, 5.28, 5.92) * (1 - pct(tm, 6.75, 7.38)) + pct(tm, 11.95, 12.57) * (1 - pct(tm, 14.75, 15.4));
-    for (let row = 0; row < 2; row++) {
-      const d = row ? -1 : 1,
-        floor = row ? 583 : 436,
-        main = journey && (row === 1) === downtown;
-      if (floor + 28 < view.up || floor - 96 > view.up + H / view.k) continue;
-      const base = row ? W * 0.277 : W * 0.735;
-      let xp;
-      let n = idleLine(row),
-        o = 0;
-      if (!main || !active) {
-        const p = flip(t + (row ? 1.6 : 4.2), 12);
-        xp = base + d * 682 * pct(p, 3.8, 12);
-        o = pct(p, 0, 0.8) * (1 - pct(p, 2.3, 3.3));
-      } else {
-        n = active.n;
-        const prev = earlierLine();
-        const skip = !!prev;
-        if (skip && tm < 3.7) {
-          xp = door + d * 682 * pct(tm, 1.5, 5.35);
-          n = prev;
-          o = 1 - pct(tm, 0.6, 1.25);
-        } else {
-          xp =
-            door +
-            d *
-              (-682 * (1 - pct(tm, skip ? 1.5 : 1.28, 5.35)) +
-                682 * pct(tm, 7.45, 9.5) +
-                682 * pct(tm, 15.46, 17.6));
-          if (cross) xp -= d * 682;
-          o = opening;
-        }
+  function comparisonStation() {
+    rect(0, 285, W, 355, deep);
+    for (let k = 0; k < 2; k++) {
+      const y = 285 + k * 180;
+      rect(0, y, W, 92, tiles);
+      for (let r = 0; r < 9; r++) {
+        rect(0, y + r * 11, W, 1, '#47545040');
+        for (let x = 12 * (r % 2); x < W; x += 24) rect(x, y + r * 11, 1, 11, '#47545040');
       }
-      train(xp, floor, n, d, o, t, main && tm >= 6.6 && tm < 12.56);
-      if (row === 0) stairs(t);
-      for (let k = 0; k < Math.floor(crowdSize * 0.45); k++) {
-        const x = flip(k * 217 + (k % 2 === 1 ? t * 16 : 0) + 88 + row * 46, W + 12);
-        if (x < view.start - 15 || x > view.end + 15) continue;
-        if (Math.abs(x - (main ? door : base)) < 46 || (!row && Math.abs(x - W * 0.4) < 51)) continue;
-        pedestrian(x, floor + 20 + (k % 3), -k - 3 - row, t, k % 2 === 1, k % 3 ? 1 : -1, 0.81, k % 2 === 0);
+      rect(0, y + 30, W, 11, '#21746a');
+      rect(0, y + 44, W, 3, '#21746a');
+      rect(0, y + 57, W, 81, night ? '#122536' : '#294352');
+      rect(0, y + 60, W, 8, deep);
+      for (let i = 0; i < W + 45; i += 52) {
+        rect(i, y + 57, 9, 85, ink);
+        rect(i + 2, y + 57, 3, 85, '#476574');
+        for (const v of [71, 118]) dot(i + 3, y + v, 1.4, '#a2af9d');
       }
-      if (!cross && person !== (row ? 2 : 1))
-        pedestrian(base, floor + 12, row ? 2 : 1, t, false, row ? -1 : 1, 1.02, true);
-      for (const a of row ? [0.085, 0.57, 0.949] : [0.065, 0.635, 0.94])
-        pilaster(W * a, row ? 476 : 284, row ? 132 : 171, cross);
+      for (let j = 0; j < W + 120; j += 154) {
+        rect(j + 5, y + 1, 105, 6, lights, 2);
+        rect(j + 5, y + 7, 105, 2, '#10253237');
+        rect(j + 16, y + 62, 42, 4, cream, 1);
+      }
+      for (const [dy, clr] of [
+        [81, '#738892'],
+        [87, '#e8a75a'],
+        [120, '#647d79'],
+      ]) {
+        rect(0, y + dy, W, 4, deep);
+        rect(0, y + dy, W, 2, clr);
+      }
+      rect(0, y + 128, W, 24, '#183142');
+      for (let i = 0; i < W; i += 21) rect(i, y + 143, 9, 7, '#78959a');
+      rect(0, y + 142, W, 3, '#435e67');
+      rect(0, y + 141, W, 1.5, '#c4d3cd');
+      rect(0, y + 150, W, 18, ground);
+      rect(0, y + 150, W, 6, '#efae3e');
+      for (let i = 0; i < W; i += 6) dot(i, y + 153, 1.05, '#935d28');
+      for (let i = 0; i < W; i += 42) line('#0f344943', 1.5, i, y + 157, i + 5, y + 168);
+      rect(0, y + 168, W, 12, deep);
+      rect(0, y + 168, W, 3, '#425e6c');
+      for (const x of [9, W - 9]) {
+        rect(x - 5, y + 51, 10, 114, '#113d43');
+        rect(x - 4, y + 51, 3, 114, '#366a6d');
+        rect(x - 9, y + 47, 18, 8, ink);
+        rect(x - 8, y + 156, 16, 10, ink);
+        for (let j = 62; j <= 150; j += 12) dot(x - 2, y + j, 1.2, '#aabbac');
+      }
     }
-    if (!journey) return;
-    const pos = position(tm);
-    const boarded = tm >= 6.6 && tm < 12.56;
-    if (!boarded) {
-      const walks =
-        (tm > 1.55 && tm < 5.4 && (person === 0 || person === 3)) ||
-        (tm > 5.9 && tm < 6.75) ||
-        (tm > 12.5 && tm < 15.65);
-      const left =
-        downtown ||
-        (person === 0 && tm > 2.9 && tm < 4.5) ||
-        (person === 3 && (tm < 4.5 || (tm > 13 && tm < 14)));
-      const enter = pct(tm, 5.9, 6.6) - pct(tm, 12.56, 13.05);
-      if (person === 3)
-        companion(
-          pos[0] + mix(27, -12, enter),
-          pos[1] - 2,
-          tm >= 15.65 ? 2.4 : t,
-          walks,
-          tm >= 15.65 || left ? -1 : 1,
-        );
-      pedestrian(pos[0], pos[1], person, t, walks, left ? -1 : 1, 1.08 - 0.12 * enter, !walks);
-      if (city === 'nyc' && person === 1 && alt && tm > 3)
-        pedestrian(pos[0] - 24, pos[1] - 4, -9, t, walks, 1, 0.94);
+  }
+  function carriage(x, y, n, open, t, scale, riding) {
+    transform(x, y, scale);
+    const w = 244;
+    rect(-117, -12, 236, 12, ink, 4);
+    for (const a of [-92, -68, 68, 92]) {
+      dot(a, -4, 8, '#091b29');
+      dot(a, -4, 4.6, '#758b93');
+      dot(a, -4, 2, '#345063');
+    }
+    rect(-111, -84, 215, 8, '#5d7480', 4);
+    for (let i = -92; i < 92; i += 49) rect(i, -87, 35, 4, '#82999e', 2);
+    rect(-w / 2, -80, w, 71, night ? '#8aa4ab' : '#bdcccc', 7);
+    rect(-120, -77, w - 4, 3, cream, 1);
+    rect(-121, -67, 241, 40, '#597482');
+    for (let j = 0; j < 4; j++) rect(-120, -26 + 4 * j, 239, 2, '#506f7d');
+    rect(-121, -12, 238, 4, '#162e38');
+    for (const xx of [-101, -15, 16, 99]) {
+      rect(xx - 15, -64, 28, 33, ink, 3);
+      rect(xx - 12, -61, 22, 27, night ? '#ffc36e' : cream, 2);
+      dot(xx - 2, -47, 5, ink);
+      rect(xx - 9, -42, 14, 8, ink, 4);
+      path('#fff6cf4a', xx - 1, -61, xx + 7, -61, xx - 3, -34, xx - 11, -34);
+    }
+    for (const xx of [-60, 57]) {
+      rect(xx - 21, -66, 42, 55, deep, 2);
+      clip(xx - 19, -64, 38, 53);
+      rect(xx - 19, -64, 38, 53, '#f0c781');
+      rect(xx - 19, -27, 38, 17, '#6590a3');
+      if (xx < 0 || riding) pedestrian(xx + 3, -12, xx < 0 ? -2 : 2, t, false, 1, 0.89, true);
+      for (const j of [-1, 1]) {
+        const start = xx + (j < 0 ? -20 : 0) + j * open * 19;
+        rect(start, -64, 19, 4, '#a3b7ba');
+        rect(start, -32, 19, 21, '#a3b7ba');
+        rect(start, -61, 3, 30, ink);
+        rect(start + 16, -61, 3, 30, ink);
+        rect(start + 3, -60, 13, 28, xx > 0 ? '#234c5a55' : '#365661', 1);
+
+        rect(start + 1, -16, 17, 1.6, cream);
+      }
+      c.restore();
+      rect(xx - 7, -71, 14, 4, ink, 1);
+      if (open > 0) rect(xx - 6, -70, 12, 2, open > 0.95 ? '#96ffbf' : '#ff9550', 1);
+    }
+    rect(-28, -74, 56, 8, deep, 1);
+    text(n === '4' ? 'EXPRESS' : 'LOCAL', 0, -69.5, 6.8, lights, 'center', 650);
+    rect(85, -68, 37, 49, ink, 4);
+    rect(89, -66, 29, 27, '#547380', 3);
+    path('#b0c7cf66', 91, -65, 104, -65, 98, -40, 90, -40);
+    bullet(n, 100, -48, 12.5);
+    dot(115, -26, 3.5, '#fff5c6');
+    dot(90, -26, 3.5, '#fff5c6');
+    rect(-122, -23, 5, 7, '#e84b2c', 1);
+    c.restore();
+  }
+  function runLane(row, now, t, k) {
+    const y = 285 + k * 180;
+    const p = tripProgress(row, now);
+    const sinceDeparture = (now - row.depart) / 1000;
+    const sinceArrival = (now - row.arrive) / 1000;
+    const sc = Math.min(0.92, W * 0.00148);
+    const half = 122 * sc;
+    const left = half + 23,
+      right = W - half - 29;
+    const x = mix(left, right, p);
+    const entering = 1 - pct(sinceDeparture, -13, 0);
+    const leaving = pct(sinceArrival, 0, 19);
+    const open = Math.max(entering, leaving);
+
+    rect(W - 34, y + 70, 17, 42, deep, 4);
+    dot(W - 25.5, y + 80, 5, p >= 1 ? '#ffb468' : '#374d53');
+    dot(W - 25.5, y + 101, 5, p < 1 ? '#74efb3' : '#334f53');
+    // Four extra local stops. Their positions are schematic.
+    if (k) {
+      for (let j = 1; j < row.count; j++) {
+        const stopX = mix(left, right, j / row.count);
+        rect(stopX - 3, y + 68, 6, 61, ink);
+        rect(stopX - 2, y + 68, 1, 61, '#618089');
+        dot(stopX, y + 82, 8, deep);
+        dot(stopX, y + 82, 5, p >= j / row.count ? '#7adcb1' : '#e2d2a7');
+        dot(stopX, y + 82, 2, ink);
+      }
+    }
+    const nose = x + half;
+    clip(0, y + 58, W, 90);
+    if (p < 1) {
+      const beam = c.createLinearGradient(nose, 0, nose + 72, 0);
+      beam.addColorStop(0, '#ffe3a331');
+      beam.addColorStop(1, '#ffeaaf00');
+      path(beam, nose - 2, y + 119, nose + 72, y + 99, nose + 72, y + 137, nose - 2, y + 123);
+    }
+    carriage(
+      x,
+      y + 136 + (p > 0 && p < 1 ? Math.sin(t * 32) * 0.45 : 0),
+      row.badge,
+      open,
+      t,
+      sc,
+      sinceDeparture >= -9 && sinceArrival < 16,
+    );
+    c.restore();
+    for (let j = 0; j < Math.round(W / 182); j++) {
+      const px = flip(63 + 226 * j + t * (j % 2 ? 11 : -10) + (k ? 54 : 0), W + 34) - 17;
+      pedestrian(px, y + 163, -(j + 4 + k), t, true, j % 2 ? 1 : -1, 0.67 + (j % 2) * 0.04);
+    }
+    const exitX = right + 57 * sc;
+    if (sinceArrival >= 16) {
+      const walk = pct(sinceArrival, 16, 57);
+      pedestrian(
+        exitX - walk * 45,
+        y + 129 + 32 * walk,
+        2,
+        t,
+        walk > 0 && walk < 1,
+        -1,
+        0.69 + 0.16 * walk,
+        true,
+      );
+    }
+    if (sinceDeparture < -9) {
+      const a = pct(sinceDeparture, -31, -9);
+      pedestrian(left + 57 * sc - 17 * (1 - a), y + 161 - 33 * a, 2, t, a > 0, 1, 0.82 - a * 0.14, true);
+    }
+  }
+
+  // Ease into the local stops and leave a brief dwell at each one.
+  function tripProgress(row, now) {
+    const fraction = clamp((now - row.depart) / (row.arrive - row.depart));
+    if (row.count === 1) return fraction - Math.sin(Math.PI * 2 * fraction) * 0.025;
+    const stops = fraction * row.count;
+    const completed = Math.floor(stops);
+    return (completed + ease((stops - completed) / 0.9)) / row.count;
+  }
+  function drawComparison(t, elapsed, onboard) {
+    const now = story.comparison.time(elapsed);
+    if (onboard) {
+      const p = tripProgress(choice().row, now);
+      const other = tripProgress(story.options[1 - alt].row, now);
+      inside(t, 7.5 + 4.15 * p, (p - other) * 9250, p > 0 && p < 1);
+    } else {
+      comparisonStation();
+      story.options.forEach(({ row }, i) => runLane(row, now, t, i));
     }
   }
   function showComparison() {
     return person === 2 && city === 'nyc' && story?.options.length === 2;
   }
-  function inside(t, tm) {
+  function inside(t, tm, separation, moving = true) {
     const d = person === 2 ? -1 : 1;
     rect(0, 0, W, 640, grad(0, 640, '#c5cecb', '#607e89'));
     const center = 0.51 * W;
@@ -864,7 +516,7 @@ export function createPoster(canvas) {
       rect(x + 9, 109, 278, 254, '#a8b7ac', 19);
       rect(x + 14, 114, 268, 244, deep, 16);
       clip(x + 14, 114, 268, 244);
-      const pos = flip(t * 400, 372);
+      const pos = moving ? flip(t * 400, 372) : 0;
       for (let i = -2; i < 4; i++) {
         const a = i * 372 - d * pos;
         rect(x + a, 127, 53, 244, '#253c4a');
@@ -872,8 +524,12 @@ export function createPoster(canvas) {
         rect(x + a + 33, 230, 246, 4, '#485761');
         rect(x + a, 312, 273, 3, '#cc7046');
       }
-      if (showComparison() && story.options[0].row.depart > story.options[1].row.depart) {
-        const along = (alt ? -1 : 1) * (tm - 9.6) * (W + 520);
+      if (
+        moving &&
+        showComparison() &&
+        (story.comparison || story.options[0].row.depart > story.options[1].row.depart)
+      ) {
+        const along = separation ?? (alt ? -1 : 1) * (tm - 9.6) * (W + 520);
         const mx = along + center;
         if (Math.abs(along) < W + 850) {
           for (let j = -2; j <= 2; j++) {
@@ -943,25 +599,6 @@ export function createPoster(canvas) {
         2,
       );
   }
-  function position(tm) {
-    let [x, y] = project(person);
-    if (person === 0 || person === 3) {
-      const a = pct(tm, 1.55, 2.9),
-        b = pct(tm, 2.9, 4.5),
-        d = pct(tm, 4.5, 5.45);
-      x = mix(x, 0.58 * W, a) + W * (-0.194 * b + 0.154 * d);
-      y = 262 + 9 * a + 176 * b + 2 * d;
-    }
-    y -= 21 * (pct(tm, 5.9, 6.6) - pct(tm, 12.56, 13.05));
-    if (person === 3) {
-      const exit = pct(tm, 13.08, 13.78),
-        up = pct(tm, 13.78, 15.08),
-        photo = pct(tm, 15.08, 15.8);
-      x += W * (-0.154 * exit + 0.194 * up + 0.128 * photo);
-      y -= 178 * up + 9 * photo;
-    } else x += W * [0.19, 0.14, -0.15][person] * pct(tm, 13.1, 15.65);
-    return [x, y];
-  }
   // Adjacent stations share the output canvas. Clip in screen space before
   // applying the rider camera so a zoomed train cannot spill onto the next track.
   function paint(state, offset = 0) {
@@ -978,46 +615,40 @@ export function createPoster(canvas) {
   function draw(state, offset = 0) {
     people.length = 0;
     const { elapsed, cityTime } = state;
-    ({ city, person, alt, story, reading } = state);
+    ({ city, person, alt, story } = state);
     const tm = person < 0 ? 0 : elapsed,
-      cabin = tm >= 7.8 && tm < 11.75;
-    view.k = 1;
-    view.left = 0;
-    view.up = 0;
-    let x, y;
-    if (person >= 0) {
-      [x, y] = position(tm);
-      const zoom = pct(tm, 0, 1.25) - pct(tm, 14.2, 16);
-      view.k += zoom * 0.35 + 1.72 * (pct(tm, 4.85, 6.66) - pct(tm, 12.18, 13.64));
-      view.left = clamp(x - (W * 0.5) / view.k, 0, W - W / view.k);
-      view.up = clamp(y - (H * 0.67) / view.k, 0, H - H / view.k);
+      cabin = !choice()?.pickup && tm >= 7.8 && tm < 11.75;
+    if (story?.comparison) {
+      if (!state.onboard) {
+        c.save();
+        c.scale(1, 285 / 304);
+        film.paint(state, px);
+        c.restore();
+      }
+      drawComparison(cityTime, elapsed, state.onboard);
+      return [];
     }
-    // Cull carriages and pedestrians outside this station's visible slice.
-    view.start = view.left + (Math.max(0, -offset) * W) / view.k;
-    view.end = view.left + (Math.min(1, 1 - offset) * W) / view.k;
-    c.save();
-    if (cabin) inside(cityTime, tm);
-    else {
-      c.scale(view.k, view.k);
-      c.translate(-view.left, -view.up);
-      railView(cityTime, tm);
+    let point;
+    if (cabin) {
+      c.save();
+      film.cabin(state, px);
+      c.restore();
+      point = [0.51 * W * px, 218 * px];
+    } else {
+      const cast = film.paint(state, px, state.preview);
+      if (person < 0) return cast;
+      point = cast[person];
     }
-    c.restore();
-
-    if (person < 0)
-      return rides.map((_, i) => {
-        const [a, b] = project(i);
-        return [a * px, (b - 59) * px];
-      });
-    const curtain = 1 - pct(Math.min(Math.abs(tm - 7.8), Math.abs(tm - 11.75)), 0, 0.21);
+    const curtain = choice()?.pickup
+      ? 0
+      : 1 - pct(Math.min(Math.abs(tm - 7.8), Math.abs(tm - 11.75)), 0, 0.21);
     if (curtain > 0) {
       c.save();
       c.globalAlpha = curtain;
       rect(0, 0, W, H, deep);
       c.restore();
     }
-    const point = cabin ? [0.51 * W * px, 218 * px] : at(x, y - 63);
-    return [...point, 1 - curtain];
+    return [point[0], point[1], 1 - curtain];
   }
 
   function divider(fraction) {
@@ -1025,17 +656,9 @@ export function createPoster(canvas) {
     c.setTransform(D * px, 0, 0, D * px, x, 0);
     c.save();
     c.globalAlpha = clamp((Math.min(fraction, 1 - fraction) * W) / 18);
-    // A streetlight above the shared support between the platforms.
-    rect(-3, 115, 6, 157, ink);
-    rect(-7, 240, 14, 34, ink, 3);
-    rect(-10, 105, 20, 26, ink, 6);
-    rect(-7, 109, 14, 17, lights, 3);
-    rect(-12, 102, 24, 5, deep, 2);
-    rect(-10, 274, 20, 366, deep);
-    rect(-7, 274, 11, 366, '#14424b');
-    rect(-6, 274, 3, 366, '#407478');
-    for (let y = 293; y < H; y += 16) dot(-4, y, 1.2, '#a7b9ad');
-    for (const y of [274, 460, 609]) rect(-14, y, 28, 11, ink);
+    rect(-5, 0, 10, H, deep);
+    rect(-3, 0, 2, H, '#405461');
+    for (let y = 12; y < H; y += 22) dot(-2, y, 0.9, '#948875');
     c.restore();
   }
 
@@ -1047,13 +670,6 @@ export function createPoster(canvas) {
     );
   }
 
-  function portrait(target, i) {
-    target.width = target.height = 96;
-    c = target.getContext('2d');
-    pedestrian(48, 157, i, 0, false, 1, 2.74, false, true);
-    c = context;
-  }
-
   function resize() {
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
@@ -1061,19 +677,12 @@ export function createPoster(canvas) {
     // Limit the backing stores on large Retina displays. A zoom into a
     // train still redraws its doors and people from the vector geometry.
     const d = Math.min(window.devicePixelRatio || 1, 2, 4096 / width, Math.sqrt(2100000 / (width * height)));
-    const wasNight = night;
     setColors();
-    if (wasNight !== night) cached = undefined;
-    if (d === D && width === W * px && height === H * px) return;
     D = d;
-    background.width = Math.round(width * D);
-    background.height = Math.round(height * D);
-    if (canvas.width !== background.width) canvas.width = background.width;
-    if (canvas.height !== background.height) canvas.height = background.height;
+    if (canvas.width !== Math.round(width * d)) canvas.width = Math.round(width * d);
+    if (canvas.height !== Math.round(height * d)) canvas.height = Math.round(height * d);
     px = height / H;
     W = width / px;
-    crowdSize = clamp(Math.ceil(W / 63), 14, 28);
-    cached = undefined;
   }
-  return { resize, paint, divider, portrait, riderAt, people };
+  return { resize, paint, divider, riderAt, people };
 }

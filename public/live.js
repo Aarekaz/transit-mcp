@@ -209,8 +209,8 @@ export async function fetchReadings(example, signal) {
     : [JSON.parse(body)];
   const result = messages.find((message) => message.id === 1)?.result;
   if (result?.isError || !result?.structuredContent) throw new Error('Transit request failed');
-  // Smithsonian predictions can include both directions of the same line.
+  // Allow room for both directions at Smithsonian and both services to City Hall.
   return example
     .read(result.structuredContent, Date.now(), example)
-    .slice(0, example === examples.dc ? 6 : 3);
+    .slice(0, example === examples.dc || example === downtown ? 6 : 3);
 }
