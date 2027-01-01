@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS web_totals (
+  day TEXT PRIMARY KEY,
+  search_activated INTEGER NOT NULL DEFAULT 0,
+  ai_activated INTEGER NOT NULL DEFAULT 0,
+  search_tag_activated INTEGER NOT NULL DEFAULT 0,
+  ai_tag_activated INTEGER NOT NULL DEFAULT 0,
+  other_activated INTEGER NOT NULL DEFAULT 0,
+  unknown_activated INTEGER NOT NULL DEFAULT 0,
+  search_navigation INTEGER NOT NULL DEFAULT 0,
+  ai_navigation INTEGER NOT NULL DEFAULT 0,
+  search_tag_navigation INTEGER NOT NULL DEFAULT 0,
+  ai_tag_navigation INTEGER NOT NULL DEFAULT 0,
+  other_navigation INTEGER NOT NULL DEFAULT 0,
+  unknown_navigation INTEGER NOT NULL DEFAULT 0,
+  search_uncertain INTEGER NOT NULL DEFAULT 0,
+  ai_uncertain INTEGER NOT NULL DEFAULT 0,
+  search_tag_uncertain INTEGER NOT NULL DEFAULT 0,
+  ai_tag_uncertain INTEGER NOT NULL DEFAULT 0,
+  other_uncertain INTEGER NOT NULL DEFAULT 0,
+  unknown_uncertain INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;

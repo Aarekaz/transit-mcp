@@ -33,6 +33,7 @@ export interface Env extends CoverageWorkerBindings {
 
   /** Optional usage-metrics sink (Analytics Engine); absent in local dev and tests. */
   ANALYTICS?: AnalyticsEngineDataset;
+  WEB_COUNTS?: D1Database;
 
   // API Keys
   WMATA_API_KEY: string;           // DC Metro (WMATA) API key (secret)
