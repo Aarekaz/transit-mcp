@@ -270,6 +270,43 @@ describe('NYC subway through the global tools with every MTA feed', () => {
     expect(board.every(row => row.arrival === null)).toBe(true);
   });
 
+  it('keeps both scheduled trains when a fresh NYCT update carries yesterday’s calls for today’s trip', async () => {
+    vi.setSystemTime(new Date('2026-10-20T08:59:00-04:00'));
+    const stamp = nowSeconds();
+    const train = nyctTrip('054800_1..S03R', '1', [['129S', civil('09:14:00')]], '09:09:41', '20261020');
+    const f = await nyc(nycDocuments(stamp, { 'nyct/gtfs': feedBytes(stamp, [train]) }));
+    const board = (await callTool(f.env, 'get_departures', { stopRef: f.ref('stop', '129'), windowSeconds: 1800 })).structuredContent;
+    expect(board.departures.map((row: Row) => [row.scheduledTime, row.predictedTime, row.status])).toEqual([
+      ['2026-10-20T09:12:00-04:00', null, 'scheduled_only'],
+      ['2026-10-20T09:18:00-04:00', null, 'scheduled_only'],
+    ]);
+    expect(board.reasons).toContain('SCHEDULE_REALTIME_MISMATCH');
+  });
+
+  it('isolates a wrong-day call without losing a second train’s valid live prediction', async () => {
+    const stamp = nowSeconds();
+    const f = await nyc(nycDocuments(stamp, { 'nyct/gtfs': feedBytes(stamp, [
+      nyctTrip('054800_1..S03R', '1', [['129S', civil('09:14:00', '2026-10-20')]]),
+      nyctTrip('055400_1..S03R', '1', [['129S', civil('09:19:00')]], '09:14:00'),
+    ]) }));
+    const board = (await callTool(f.env, 'get_departures', { stopRef: f.ref('stop', '129'), windowSeconds: 1800 })).structuredContent;
+    expect(board.departures.map((row: Row) => [row.status, row.predictedTime])).toEqual([
+      ['scheduled_only', null], ['realtime', '2026-10-19T09:19:00-04:00'],
+    ]);
+  });
+
+  it('ignores a wrong-day duplicate before deciding whether two trains claim one trip', async () => {
+    const stamp = nowSeconds();
+    const claim = (id: string, time: number) => ({ ...nyctTrip('054800_1..S03R', '1', [['129S', time]]), id });
+    const f = await nyc(nycDocuments(stamp, { 'nyct/gtfs': feedBytes(stamp, [
+      claim('old', civil('09:14:00', '2026-10-18')), claim('live', civil('09:14:00')),
+    ]) }));
+    const board = (await callTool(f.env, 'get_departures', { stopRef: f.ref('stop', '129'), windowSeconds: 1800 })).structuredContent;
+    expect(board.departures).toHaveLength(2);
+    expect(board.departures[0]).toMatchObject({ scheduleMatch: 'matched', scheduledTime: '2026-10-19T09:12:00-04:00',
+      predictedTime: '2026-10-19T09:14:00-04:00', status: 'realtime' });
+  });
+
   it('never lets two live trains claim one scheduled trip, and plans around the contradiction', async () => {
     // NYCT published two 7 trains under one short ID; here two entities claim the scheduled 1 train.
     const stamp = nowSeconds();
