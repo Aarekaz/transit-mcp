@@ -187,7 +187,7 @@ export async function canaryHealthResponse(env: Env, now = Date.now()): Promise<
     env.TRANSIT_ARTIFACTS?.get(CANARY_KEY).then(object => object?.json<CanaryState>()).catch(() => undefined),
     scheduleHealth(env, now),
   ]);
-  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
   if (!state) return new Response(JSON.stringify({ ok: false, reason: 'no_report', schedules }), { status: 503, headers });
   const ageSeconds = Math.round((now - Date.parse(state.latest.at)) / 1000), fresh = ageSeconds <= CANARY_STALE_SECONDS;
   const body = { ok: state.latest.ok && fresh && schedules.ok, version: state.latest.version, at: state.latest.at, ageSeconds, schedules,

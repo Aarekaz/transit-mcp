@@ -169,8 +169,14 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    // The asset layer answers a Range request with the whole file; the Worker answers 206.
-    "run_worker_first": ["/og-video.mp4"]
+    // Only page aliases need host-aware redirects. The video needs byte ranges.
+    "run_worker_first": [
+      "/og-video.mp4", "/", "/index", "/index.html",
+      "/docs", "/docs.html", "/docs/", "/docs/index", "/docs/index.html",
+      "/privacy", "/privacy.html", "/privacy/", "/privacy/index", "/privacy/index.html",
+      "/support", "/support.html", "/support/", "/support/index", "/support/index.html",
+      "/terms", "/terms.html", "/terms/", "/terms/index", "/terms/index.html"
+    ]
   },
 
   "observability": {

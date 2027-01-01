@@ -315,8 +315,12 @@ describe('anonymous deployment configuration', () => {
     expect(wrangler.assets).toEqual({
       directory: './public',
       binding: 'ASSETS',
-      // Only the link-preview video goes through the Worker, for its byte ranges.
-      run_worker_first: ['/og-video.mp4'],
+      run_worker_first: [
+        '/og-video.mp4', '/', '/index', '/index.html',
+        ...['docs', 'privacy', 'support', 'terms'].flatMap(page => [
+          '/' + page, '/' + page + '.html', '/' + page + '/', '/' + page + '/index', '/' + page + '/index.html',
+        ]),
+      ],
     });
     expect(wrangler.observability.enabled).toBe(true);
     expect(wrangler.observability.logs.invocation_logs).toBe(false);

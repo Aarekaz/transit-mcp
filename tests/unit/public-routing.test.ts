@@ -97,11 +97,11 @@ describe('public route characterization', () => {
     const assetFetch = vi.fn().mockResolvedValue(new Response('asset', { status: 203 }));
     const env = createMockEnv({ ASSETS: { fetch: assetFetch } as unknown as Fetcher });
     const ctx = executionContext();
-    const assetRequest = new Request('https://metro-mcp.anuragd.me/docs/index.html');
+    const assetRequest = new Request('https://metro-mcp.anuragd.me/docs/example.css');
 
     const assetResponse = await worker.fetch(assetRequest, env, ctx);
     const writeResponse = await worker.fetch(
-      new Request('https://metro-mcp.anuragd.me/docs/index.html', { method: 'POST' }),
+      new Request('https://metro-mcp.anuragd.me/docs/example.css', { method: 'POST' }),
       env,
       ctx,
     );

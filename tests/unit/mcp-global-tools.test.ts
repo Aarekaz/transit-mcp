@@ -819,6 +819,7 @@ describe('global transit MCP boundary', () => {
     expect((await call(env, 'get_vehicle_status', { ref: 'tr:sfbay:sf511:trip:VA:20261020:MDk6MDA6MDA' })).result.structuredContent).toMatchObject({ status: 'unavailable', reasons: ['REALTIME_UNAVAILABLE'], vehicles: [] });
   });
   it('labels agency text and retains global alerts while excluding unrelated route alerts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at('08:59:00')));
     const { env, version } = await fixture(); const now = Math.floor(Date.now() / 1000);
     env.REGION_FEED_HUB = { idFromName: () => 'hub', get: () => ({ fetch: async () => Response.json({ freshness: 'stale', status: 'realtime', version,
       producerTimestampSeconds: now - 1300, receivedAtSeconds: now - 1299, warnings: [], payload: [

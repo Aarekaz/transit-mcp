@@ -352,6 +352,16 @@ function extraUpdates(update: NormalizedTripUpdate, context: TripMatchContext): 
   return result;
 }
 
+function wrongNyctDay(update: NormalizedTripUpdate, match: MatchedTripInstance): boolean {
+  // NYCT lists remaining calls, so accepting even a partial wrong-day update can
+  // mark the real train's stops as skipped. Compare absolute instants to the dated
+  // dispatch (including 24:xx), not civil dates. Half a day is the midpoint to
+  // the adjacent day's run of the same subway trip, well outside a normal delay.
+  const dispatch = match.originSeconds + match.startSeconds;
+  const wrongDay = (time?: number) => time !== undefined && Math.abs(time - dispatch) >= 12 * 3600;
+  return update.stops.some(stop => wrongDay(stop.arrivalTimeSeconds) || wrongDay(stop.departureTimeSeconds));
+}
+
 /** NYCT reports the complete list of a train's remaining calls. A scheduled call absent
  * from that list cannot be boarded (already served, or rerouted away), so it is marked
  * skipped; reported stops outside the pattern are observed, unscheduled calls. */
@@ -476,10 +486,14 @@ export async function applyTripUpdates(feed: NormalizedRealtimeFeed, context: Tr
   const nyct = context.tripMatching === 'nyct_suffix';
   // Two live entities claiming one scheduled instance (NYCT has published two 7 trains under
   // one short ID) contradict each other: neither is that trip, so both stay unmatched.
-  const matches = new Map<NormalizedTripUpdate, MatchedTripInstance | null>(), claims = new Map<string, number>();
+  const matches = new Map<NormalizedTripUpdate, MatchedTripInstance | null | 'wrong_day'>(), claims = new Map<string, number>();
   for (const update of feed.trips) {
     if (['ADDED', 'REPLACEMENT', 'DUPLICATED'].includes(update.scheduleRelationship)) continue;
     const match = matchIndexedTrip(update, context, index);
+    if (nyct && match && update.scheduleRelationship === 'SCHEDULED' && wrongNyctDay(update, match)) {
+      matches.set(update, 'wrong_day');
+      continue;
+    }
     matches.set(update, match);
     if (match) claims.set(match.tripInstanceRef, (claims.get(match.tripInstanceRef) ?? 0) + 1);
   }
@@ -514,6 +528,7 @@ export async function applyTripUpdates(feed: NormalizedRealtimeFeed, context: Tr
       if (context.horizonEndSeconds !== undefined && times.length && Math.min(...times) > context.horizonEndSeconds) { beyondWindow++; continue; }
     }
     let match = matches.has(update) ? matches.get(update)! : matchIndexedTrip(update, context, index);
+    if (match === 'wrong_day') { eligible++; continue; }
     // Contested identity says nothing about the timetable: out of the rate, like non-revenue moves.
     if (match && (claims.get(match.tripInstanceRef) ?? 0) > 1) { match = null; contested++; } else eligible++;
     if (nyct) {
