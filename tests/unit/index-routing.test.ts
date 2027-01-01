@@ -329,3 +329,49 @@ describe('Worker entry routing', () => {
     }
   });
 });
+
+describe('public page discovery', () => {
+  const production = () => createMockEnv({
+    MCP_PUBLIC_ORIGIN: 'https://transitmcp.com',
+    MCP_ALLOWED_HOSTNAMES: 'transitmcp.com,metro-mcp.anuragd.me',
+    MCP_ALLOWED_ORIGIN_HOSTNAMES: 'transitmcp.com,metro-mcp.anuragd.me',
+    ASSETS: { fetch: vi.fn(async () => new Response('asset')) } as unknown as Fetcher,
+  });
+
+  it.each([
+    ['http://transitmcp.com/', '/'],
+    ['https://metro-mcp.anuragd.me/docs/?ref=test', '/docs/?ref=test'],
+    ['https://transitmcp.com/docs/index.html', '/docs/'],
+    ['https://transitmcp.com/index.html', '/'],
+    ['https://metro-mcp.anuragd.me/index', '/'],
+    ['https://metro-mcp.anuragd.me/docs/index', '/docs/'],
+    ['http://metro-mcp.anuragd.me/support', '/support/'],
+    ['https://transitmcp.com/terms.html', '/terms/'],
+    ['https://metro-mcp.anuragd.me/privacy/', '/privacy/'],
+  ])('permanently consolidates %s in one hop for GET and HEAD', async (from, to) => {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await worker.fetch(new Request(from, { method }), production(), executionContext());
+      expect(response.status).toBe(308);
+      expect(response.headers.get('location')).toBe('https://transitmcp.com' + to);
+    }
+  });
+
+  it('keeps the Workers development host readable but out of search', async () => {
+    const response = await worker.fetch(new Request('https://metro-mcp.example.workers.dev/docs/'), production(), executionContext());
+    expect(response.headers.get('x-robots-tag')).toBe('noindex');
+    expect(await response.text()).toBe('asset');
+  });
+
+  it('serves the canonical page and marks diagnostic responses as non-indexable', async () => {
+    const env = production();
+    for (const url of ['https://transitmcp.com/docs/', 'https://metro-mcp.anuragd.me/docs/example.js']) {
+      const response = await worker.fetch(new Request(url), env, executionContext());
+      expect(await response.text()).toBe('asset');
+    }
+    for (const path of ['/info', '/.well-known/openai-apps-challenge']) {
+      const response = await worker.fetch(new Request('https://transitmcp.com' + path), env, executionContext());
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-robots-tag')).toBe('noindex');
+    }
+  });
+});

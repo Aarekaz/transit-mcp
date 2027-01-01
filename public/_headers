@@ -9,17 +9,37 @@
 # The landing page and docs intentionally retain their existing inline
 # interactions and Google Fonts stylesheet.
 /
+  X-Robots-Tag: max-image-preview:large
+  Link: <https://transitmcp.com/.well-known/ai-catalog.json>; rel="describedby"; type="application/ai-catalog+json", <https://transitmcp.com/server-card.json>; rel="service-desc"; type="application/mcp-server-card+json", <https://transitmcp.com/docs/>; rel="service-doc"
   Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://www.anuragd.me; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
 
 /docs/*
+  X-Robots-Tag: max-image-preview:large
+  Link: <https://transitmcp.com/.well-known/ai-catalog.json>; rel="describedby"; type="application/ai-catalog+json", <https://transitmcp.com/server-card.json>; rel="service-desc"; type="application/mcp-server-card+json", <https://transitmcp.com/docs/>; rel="service-doc"
   Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
 
 # Legal and support pages are static and scriptless.
 /privacy/*
+  X-Robots-Tag: max-image-preview:large
   Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
 
 /terms/*
+  X-Robots-Tag: max-image-preview:large
   Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
 
 /support/*
+  X-Robots-Tag: max-image-preview:large
   Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+
+# The embedded board and ownership proofs are not standalone search results.
+/apps/*
+  X-Robots-Tag: noindex
+
+/BingSiteAuth.xml
+  X-Robots-Tag: noindex
+
+/0160364c985ecf4787f7c28dc7b4d19e.txt
+  X-Robots-Tag: noindex
+
+https://metro-mcp-preview.anuragd.me/*
+  X-Robots-Tag: noindex

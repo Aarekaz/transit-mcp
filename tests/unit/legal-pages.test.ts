@@ -361,3 +361,24 @@ describe('public page discoverability', () => {
     );
   });
 });
+
+it('connects the same software, documentation, publisher and agent discovery URLs', () => {
+  const data = (file: string) => [...readRequiredProjectFile(file).matchAll(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/g)]
+    .map(match => JSON.parse(match[1]!));
+  const [software, website] = data('public/index.html');
+  const [docs] = data('public/docs/index.html');
+  expect(software.mainEntityOfPage).toBe('https://transitmcp.com/');
+  expect(software.subjectOf['@id']).toBe(docs['@id']);
+  expect(docs.about['@id']).toBe(software['@id']);
+  expect(website.about['@id']).toBe(software['@id']);
+  expect(docs.isPartOf['@id']).toBe(website['@id']);
+  expect(software.author['@id']).toBe('https://www.anuragd.me/#author');
+  expect(docs.author['@id']).toBe(software.author['@id']);
+  const headers = readRequiredProjectFile('public/_headers');
+  for (const path of ['/', '/docs/']) {
+    const link = staticHeadersForPath(headers, path).Link;
+    expect(link).toContain('<https://transitmcp.com/server-card.json>; rel="service-desc"');
+    expect(link).toContain('<https://transitmcp.com/.well-known/ai-catalog.json>; rel="describedby"');
+  }
+  expect(staticHeadersForPath(headers, '/apps/transit-board')['X-Robots-Tag']).toBe('noindex');
+});
