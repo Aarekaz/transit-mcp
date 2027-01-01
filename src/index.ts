@@ -99,7 +99,7 @@ export default {
             response = await requestTelemetry.run(telemetry, () => handleMcpRequest(normalized.request, env, config, telemetry, createServer));
           }
         } else {
-          response = discoveryResponse(request, config) ?? await handlePublicRequest(request, env, config);
+          response = discoveryResponse(request, config) ?? await handlePublicRequest(request, env, config, ctx);
         }
       }
     } catch {

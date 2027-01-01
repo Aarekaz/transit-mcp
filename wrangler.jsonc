@@ -98,6 +98,14 @@
     }
   ],
 
+  "d1_databases": [
+    {
+      "binding": "WEB_COUNTS",
+      "database_name": "transit-web-counts",
+      "database_id": "8cfae357-c4ba-4eaa-9a44-1a50b45f6770"
+    }
+  ],
+
   "analytics_engine_datasets": [
     {
       "binding": "ANALYTICS",
@@ -107,6 +115,7 @@
 
   "env": {
     "preview": {
+      "d1_databases": [],
       // Preview uses its independently approved custom domain and never
       // inherits or reassigns the production domain.
       "routes": [

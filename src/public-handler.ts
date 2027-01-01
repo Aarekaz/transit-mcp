@@ -1,3 +1,4 @@
+import { countLanding } from './web-traffic';
 import type { Config } from './config';
 import { loadConfig } from './config';
 import { getServerInfo } from './server-info';
@@ -19,8 +20,10 @@ export async function handlePublicRequest(
   request: Request,
   env: Env,
   config: Config = loadConfig(env),
+  ctx?: ExecutionContext,
 ): Promise<Response> {
-  const { pathname, origin, hostname, search } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname, origin, hostname, search } = url;
 
   // Only the five public documents have a preferred address. Never move a
   // transport, discovery endpoint, arbitrary asset, preview or local request.
@@ -57,7 +60,13 @@ export async function handlePublicRequest(
       response.headers.set('X-Robots-Tag', 'noindex');
       return withByteRange(request, response);
     }
-    return withByteRange(request, asset);
+    const response = await withByteRange(request, asset);
+    if (ctx && env.WEB_COUNTS && config.app.environment === 'production'
+      && request.method === 'GET' && origin === config.mcp.publicOrigin && pagePaths.get(pathname) === pathname
+      && response.status === 200 && response.headers.get('content-type')?.startsWith('text/html')) {
+      ctx.waitUntil(countLanding(env.WEB_COUNTS, request, url, config.mcp.allowedHostnames).catch(() => {}));
+    }
+    return response;
   }
   return new Response('Not Found', { status: 404 });
 }
