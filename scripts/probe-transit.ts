@@ -18,7 +18,9 @@ const info = await (await fetch(new URL('/info', base))).json() as Record<string
 log('info', { tools: info.tools?.length ?? info.toolCount, name: info.name, version: info.version });
 
 const client = new Client({ name: 'transit-mcp-probe', version: '1.0.0' });
-await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base)));
+await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), {
+  requestInit: { headers: { 'user-agent': 'transit-mcp-probe' } },
+}));
 const listed = (await client.listTools()).tools.map(tool => tool.name).sort();
 log('tools/list', { count: listed.length, tools: listed });
 check(listed.length === 18, `tools/list returned ${listed.length} tools`);

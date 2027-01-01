@@ -12,6 +12,8 @@ import { compileSchedule } from '../../src/transit/gtfs/static/compiler';
 import { StaticArtifactStore } from '../../src/transit/gtfs/realtime/snapshot-store';
 import { memoryStorage } from '../helpers/realtime-fixture';
 import { plannerInput } from '../helpers/planner-fixture';
+import { modernMcpRequest } from '../helpers/mcp-request';
+import { buildUsageQuery, summarizeUsage } from '../../scripts/query-anonymous-usage';
 
 function envWithDataset(writeDataPoint: (point: unknown) => void): Env {
   return {
@@ -183,6 +185,60 @@ describe('recordMcpUsage', () => {
 });
 
 describe('anonymous usage reporting', () => {
+  it('distinguishes production callers without retaining private headers or joining legacy requests', async () => {
+    const points: { blobs: string[] }[] = [], pending: Promise<unknown>[] = [];
+    const env = createMockEnv({ ENVIRONMENT: 'production',
+      ANALYTICS: { writeDataPoint: point => points.push(point as { blobs: string[] }) } as AnalyticsEngineDataset });
+    const invoke = async (request: Request) => {
+      const response = await worker.fetch(request, env, {
+        waitUntil: (promise: Promise<unknown>) => { pending.push(promise); }, passThroughOnException: vi.fn(),
+      } as unknown as ExecutionContext);
+      await response.text();
+      await Promise.all(pending);
+      expect(response.status).toBe(200);
+    };
+    const legacy = (method: string, params: unknown, agent: string) => new Request('https://metro-mcp.anuragd.me/mcp', {
+      method: 'POST', headers: { host: 'metro-mcp.anuragd.me', 'content-type': 'application/json',
+        accept: 'application/json, text/event-stream', 'user-agent': agent, 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    const params = { name: 'find_transit', arguments: {} };
+    await invoke(legacy('initialize', { protocolVersion: '2025-06-18', capabilities: {},
+      clientInfo: { name: 'ChatGPT', version: '1' } }, 'private-device'));
+    for (const agent of ['private-device', 'transit-mcp-uptime', 'transit-schedule-probe', 'transit-mcp-probe', 'openai-mcp']) {
+      await invoke(legacy('tools/call', params, agent));
+    }
+    for (const [client, agent] of [
+      ['openai-mcp', 'private-device'], ['transit-homepage', 'private-device'],
+      ['transit-tasks-probe', 'private-device'], ['claude-ai', 'transit-mcp-probe'],
+      ['private-client', 'transit-mcp-uptime/private-device'],
+    ] as const) {
+      await invoke(await modernMcpRequest('tools/call', params, { headers: { 'user-agent': agent },
+        meta: { 'io.modelcontextprotocol/clientInfo': { name: client, version: 'private-version' } } }));
+    }
+    expect(points.map(point => point.blobs[2])).toEqual([
+      'ChatGPT', 'unclassified', 'transit-mcp-uptime', 'transit-schedule-probe', 'transit-mcp-probe', 'unclassified',
+      'openai-mcp', 'transit-homepage', 'transit-tasks-probe', 'transit-mcp-probe', 'unclassified',
+    ]);
+    expect(JSON.stringify(points)).not.toContain('private-');
+    const rows = points.map(({ blobs: [method, tool, client, environment, status] }) =>
+      ({ method, tool, client, environment, status, count: 1, day: '2027-01-01' }));
+    expect(summarizeUsage(rows)).toMatchObject({ toolCalls: 10, legacyInitializeEvents: 1,
+      sources: { client: 1, test: 3, monitor: 2, demo: 1, unknown: 3 } });
+  });
+
+  it('filters by fixed software groups and keeps unknown traffic separate from client-labelled calls', () => {
+    const options = { start: '2026-12-01', end: '2027-01-01', environment: 'production' };
+    const clients = buildUsageQuery({ ...options, source: 'client' });
+    expect(clients.split('WHERE')[1]).toContain("blob3 IN ('ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai')");
+    expect(clients.split('WHERE')[1]).not.toMatch(/transit-homepage|transit-prompt-evals|unclassified/);
+    expect(buildUsageQuery({ ...options, source: 'test' }).split('WHERE')[1]).toContain('transit-prompt-evals');
+    expect(buildUsageQuery({ ...options, source: 'unknown' })).toContain('AND blob3 NOT IN');
+    for (const source of ["client' OR 1=1", '__proto__', 'constructor', '']) {
+      expect(() => buildUsageQuery({ ...options, source })).toThrow();
+    }
+  });
+
   it('builds a read-only sampled aggregate query with only explicit exclusions', async () => {
     const usage = await import('../../scripts/query-anonymous-usage').catch(() => undefined);
     expect(usage, 'usage query module must exist').toBeDefined();
@@ -215,6 +271,7 @@ describe('anonymous usage reporting', () => {
       { day: '2026-10-02', method: 'tools/list', count: 99 },
     ]);
     expect(report.toolCalls).toBe(13);
+    expect(report.sources).toEqual({ client: 8, test: 0, monitor: 0, demo: 0, unknown: 5 });
     expect(report.httpSuccessfulToolCalls).toBe(11);
     expect(report.legacyInitializeEvents).toBe(9);
     expect(report.tools).toEqual({ plan_trip: 8, unclassified: 2, find_transit: 3 });

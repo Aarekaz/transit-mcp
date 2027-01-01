@@ -1,6 +1,6 @@
 {
   "name": "transit-mcp",
-  "version": "6.4.1",
+  "version": "6.5.0",
   "type": "module",
   "description": "Free, anonymous MCP server for live transit in NYC, DC and the SF Bay Area: trip planning, departures, alerts and vehicles",
   "main": "src/index.ts",

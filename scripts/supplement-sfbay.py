@@ -6,12 +6,17 @@ See docs/january-service.md for agency sources and applicability.
 """
 import csv
 import io
+import json
 import shutil
 import sys
 import zipfile
 from datetime import datetime, timedelta
 
 WEEKDAYS = (4, 5, 6, 7)
+# December 30 publication. The weekend service already exists, but omits
+# three published holidays and permits boarding the campers-only outbound.
+FERRY_VERSION = '86c23ae14cd47b8004d1b43ea15b2a89244fd37b'
+FERRY_HOLIDAYS = ('20270101', '20270118', '20270215')
 # 511 agency version, then service_id -> (January days, original trip count).
 REVIEWED = {
     'AF': ('065bc621341d9031c94b64f82bd8f7f16ffab7ef', {'77688': ((1, 2, 3), 8)}),
@@ -87,17 +92,21 @@ def rows(feed, name):
         yield from csv.DictReader(source)
 
 
-def repair(source, output):
+def repair(source, output, start='20270101'):
     with zipfile.ZipFile(source) as feed:
         versions = {row['agency_id']: row['sha1'] for row in rows(feed, 'mtc_feed_versions.txt')}
-        ops = selected(versions, rows(feed, 'calendar.txt'), rows(feed, 'calendar_dates.txt'))
-        if not ops:
+        ops = selected(versions, rows(feed, 'calendar.txt'), rows(feed, 'calendar_dates.txt')) if start <= '20270107' else set()
+        ferry = versions.get('AF') == FERRY_VERSION and start <= '20270331'
+        if not ops and not ferry:
             return []
         services = {op + ':' + key: spec for op in sorted(ops) for key, spec in REVIEWED[op][1].items()}
         trips, calls = [], {}
         counts = dict.fromkeys(services, 0)
+        ferry_trips = set()
         for trip in rows(feed, 'trips.txt'):
             service = trip['service_id']
+            if ferry and service == 'AF:83940':
+                ferry_trips.add(trip['trip_id'])
             if service not in services:
                 continue
             counts[service] += 1
@@ -106,6 +115,13 @@ def repair(source, output):
                 calls[trip_id] = []
                 trips.append(dict(trip, service_id=service + '-J27', trip_id=trip_id + '-J27', block_id=''))
         dates = []
+        if ferry:
+            if len(ferry_trips) != 8 or 'AF:2320' not in ferry_trips:
+                raise ValueError('Unreviewed Angel Island weekend trip set')
+            existing = {r['date'] for r in rows(feed, 'calendar_dates.txt') if r['service_id'].startswith('AF:')}
+            dates.extend(dict(service_id='AF:83940', date=date, exception_type='1')
+                         for date in FERRY_HOLIDAYS if date not in existing)
+            ops.add('AF')
         for service, (days, count) in services.items():
             if counts[service] != count:
                 raise ValueError('Unreviewed trip set for ' + service)
@@ -133,15 +149,25 @@ def repair(source, output):
                 info = zipfile.ZipInfo(name, member.date_time)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 with feed.open(member) as original, target.open(info, 'w') as dest:
-                    if not additions.get(name):
+                    # Only this version uses these exact ASCII rows and column
+                    # order. Preserve the bytes and IDs of all public sailings.
+                    restricted = {'trips.txt': b'AF:Tib-AIF,AF:83940,AF:2320,',
+                                  'stop_times.txt': b'AF:2320,'}.get(name) if ferry else None
+                    if not additions.get(name) and not restricted:
                         shutil.copyfileobj(original, dest)
                         continue
                     header = original.readline()
                     dest.write(header)
                     end = b''
-                    for chunk in iter(lambda: original.read(1 << 20), b''):
+                    skipped = 0
+                    for chunk in original if restricted else iter(lambda: original.read(1 << 20), b''):
+                        if restricted and (chunk.startswith(restricted) or chunk.rstrip(b'\r\n') == restricted[:-1]):
+                            skipped += 1
+                            continue
                         dest.write(chunk)
                         end = chunk[-1:]
+                    if restricted and skipped != (1 if name == 'trips.txt' else 2):
+                        raise ValueError('Unexpected restricted ferry rows in ' + name)
                     if end != b'\n':
                         dest.write(b'\n')
                     columns = next(csv.reader([header.decode('utf-8-sig')]))
@@ -152,4 +178,8 @@ def repair(source, output):
 
 
 if __name__ == '__main__':
-    print(','.join(repair(sys.argv[1], sys.argv[2])))
+    operators = repair(sys.argv[1], sys.argv[2], sys.argv[3])
+    with zipfile.ZipFile(sys.argv[1]) as feed:
+        ferry = 'AF' in operators and any(row['agency_id'] == 'AF' and row['sha1'] == FERRY_VERSION
+                                          for row in rows(feed, 'mtc_feed_versions.txt'))
+    print(json.dumps({'operators': operators, 'ferry': ferry}))

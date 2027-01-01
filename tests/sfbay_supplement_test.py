@@ -80,6 +80,36 @@ class CalendarRepair(unittest.TestCase):
             self.assertEqual(additions[4]['trip_id'], 'AF:1319-J27')
             self.assertEqual(additions[7]['pickup_type'], '1')
 
+    def test_new_ferry_publication_keeps_native_weekends_and_repairs_only_reviewed_exceptions(self):
+        def archive(version, exceptions=''):
+            source = io.BytesIO()
+            with zipfile.ZipFile(source, 'w') as feed:
+                feed.writestr('mtc_feed_versions.txt', 'agency_id,sha1\nAF,' + version + '\n')
+                feed.writestr('calendar.txt', 'service_id,saturday,sunday,start_date,end_date\nAF:83940,1,1,20270101,20270331\n')
+                feed.writestr('calendar_dates.txt', 'service_id,date,exception_type\n' + exceptions)
+                feed.writestr('trips.txt', 'route_id,service_id,trip_id\n' +
+                              ''.join(f'AF:Tib-AIF,AF:83940,AF:{n}\n' for n in (*range(2317,2321), *range(1320,1324))))
+                feed.writestr('stop_times.txt', 'trip_id,stop_id,stop_sequence,departure_time\n' +
+                              'AF:2320,AF:TBF,0,15:00:00\nAF:2320,AF:AIF,1,15:15:00\nAF:1323,AF:AIF,0,15:20:00\n')
+            return source
+
+        version = '86c23ae14cd47b8004d1b43ea15b2a89244fd37b'
+        self.assertEqual(sf.repair(archive('subsequent'), io.BytesIO()), [])
+        for exception in ['', 'AF:83940,20270101,2\n', 'AF:83940,20270101,1\n']:
+            output = io.BytesIO()
+            self.assertEqual(sf.repair(archive(version, exception), output), ['AF'])
+            with zipfile.ZipFile(output) as result:
+                dates = result.read('calendar_dates.txt').decode()
+                self.assertEqual(dates.count('20270101'), 1)
+                self.assertIn(exception or 'AF:83940,20270101,1', dates)
+                for holiday in ['20270118', '20270215']:
+                    self.assertIn('AF:83940,' + holiday + ',1', dates)
+                self.assertNotIn('20270102', dates)
+                self.assertNotIn('20270103', dates)
+                self.assertEqual(result.read('trips.txt').count(b'AF:83940'), 7)
+                self.assertNotIn(b'AF:2320', result.read('stop_times.txt'))
+                self.assertIn(b'AF:1323,AF:AIF,0,15:20:00', result.read('stop_times.txt'))
+
     def test_restricted_trips_and_holiday_uncertainty(self):
         self.assertFalse(sf.include({'route_id': 'AF:Tib-AIF', 'trip_id': 'AF:2316'}))
         self.assertTrue(sf.include({'route_id': 'AF:Tib-AIF', 'trip_id': 'AF:1319'}))

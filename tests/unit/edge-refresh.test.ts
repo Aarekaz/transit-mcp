@@ -148,6 +148,59 @@ describe('edge refresh workflow', () => {
     return { db, env, hash, keys, stats, params: { coverageId: 'nyc', archiveSha256: hash, retrievedAt: '2026-10-19T00:00:00Z' } };
   }
 
+  it('rejects a future-only replacement even with no overlapping service counts', async () => {
+    const f = await setup();
+    const live = await runRefresh(f.env, f.params, steps());
+    const archive = await zip({ ...NYC_FILES,
+      'feed_info.txt': 'feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date\nMTA,https://www.mta.info/,en,20261021,20261231\n' });
+    const hash = await sha256(archive);
+    await f.db.bucket.put(f.keys.archive(hash), archive);
+    await f.db.bucket.put(f.keys.state, JSON.stringify({ sha256: hash, checkedAt: Date.now() }));
+    const result = await runRefresh(f.env, { ...f.params, archiveSha256: hash }, steps());
+    expect(result).toEqual({ outcome: 'rejected', reasons: ['MISSING_SERVICE_DATE:20261019'] });
+    expect((await new StaticArtifactStore(f.db.bucket, 'nyc').pointer())?.current).toBe(live.artifactVersion);
+  });
+
+  it('holds an early MTA bus archive across 304s until local midnight, then schedules its build', async () => {
+    const f = await setup();
+    const archive = await zip({ ...NYC_FILES,
+      'feed_info.txt': 'feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date\nMTA,https://www.mta.info/,en,20261021,20261231\n' });
+    const created: string[] = [];
+    const env = { ...f.env, TRANSIT_REFRESH: { create: async ({ id }: { id: string }) => created.push(id) } } as unknown as Env;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/gtfs_m.zip')) return new Response(null, { status: 503 });
+      if (new Headers(init?.headers).get('if-none-match')) return new Response(null, { status: 304 });
+      return new Response(archive, { headers: { etag: '"early"' } });
+    });
+    await checkStaticSources(env, Date.now());
+    await checkStaticSources(env, Date.parse('2026-10-21T03:55:00Z'));
+    expect(created).toEqual([]);
+    await checkStaticSources(env, Date.parse('2026-10-21T04:00:00Z'));
+    expect(created).toEqual(['refresh-nyc-mta_bus_m-' + (await sha256(archive)).slice(0, 32)]);
+  });
+
+  it('renews the current bus window during an early release without switching to the future archive', async () => {
+    const f = await setup(), feedId = 'mta_bus_m', keys = sourceKeys('nyc', feedId);
+    const before = await f.db.bucket.get(f.keys.archive(f.hash));
+    await f.db.bucket.put(keys.archive(f.hash), await before!.arrayBuffer());
+    const params = { ...f.params, feedId };
+    expect((await runRefresh(f.env, params, steps())).outcome).toBe('published');
+    vi.setSystemTime(new Date('2026-10-24T12:00:00Z'));
+    await f.db.bucket.put(keys.state, JSON.stringify({ sha256: 'a'.repeat(64), validFrom: '20261029',
+      etag: '"next"', checkedAt: Date.now() - 7200_000, retrievedAt: new Date().toISOString() }));
+    const requested: RefreshParams[] = [];
+    const env = { ...f.env, TRANSIT_REFRESH: { create: async (job: { params: RefreshParams }) => requested.push(job.params) } } as unknown as Env;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input =>
+      new Response(null, { status: String(input).endsWith('/gtfs_m.zip') ? 304 : 503 }));
+    await checkStaticSources(env, Date.now());
+    expect(requested).toEqual([params]);
+    expect((await runRefresh(env, requested[0]!, steps())).outcome).toBe('published');
+    const current = await new StaticArtifactStore(f.db.bucket, 'nyc').current();
+    expect(current?.manifest.shards.at(-1)?.window.endDate).toBe('20261031');
+  });
+
   it('publishes one step per service date, then reports unchanged for the same archive', async () => {
     const f = await setup(), runner = steps();
     const result = await runRefresh(f.env, f.params, runner);
@@ -560,12 +613,13 @@ describe('edge refresh workflow', () => {
 describe('rolling forward a timetable rolled back too early', () => {
   // WMATA publishes the next rail timetable the evening before it starts: the canary sees live
   // trips still on the old one and rolls back; the next morning the old one matches nothing.
-  async function rolledBack(retrievedNewer = '2026-10-20T22:15:33.345Z') {
+  async function rolledBack(retrievedNewer = '2026-10-20T22:15:33.345Z', future = false) {
     const { db, partitioned } = await bandedArtifact('dc');
     const store = new StaticArtifactStore(db.bucket, 'dc');
     const old = await store.publish(partitioned.manifest);
     const newer = structuredClone(partitioned.manifest);
     newer.sources = newer.sources.map(source => ({ ...source, sha256: 'f'.repeat(64), retrievedAt: retrievedNewer }));
+    if (future) for (const shard of newer.shards) shard.window = { startDate: '20261022', endDate: '20261025' };
     const next = await store.publish(newer);
     await store.rollback(next.artifactVersion);
     return { db, store, old: old.artifactVersion, next: next.artifactVersion };
@@ -584,6 +638,12 @@ describe('rolling forward a timetable rolled back too early', () => {
     expect(await f.store.pointer()).toEqual({ current: f.next, previous: f.old });
     // A routine check never wakes a sleeping coordinator.
     expect(calls.every(url => url.includes('peek=1'))).toBe(true);
+  });
+
+  it('cannot roll forward to a timetable that starts tomorrow even if live matching collapses', async () => {
+    const f = await rolledBack(undefined, true);
+    await rollForwardSchedules(envWith(f.db, { artifactVersion: f.old, eligible: 142, matched: 0, rate: 0, atSeconds: now / 1000 }), now);
+    expect(await f.store.pointer()).toEqual({ current: f.old, previous: f.next });
   });
 
   it('stays put while live data matches, on stale stats, or when the other timetable is not newer', async () => {

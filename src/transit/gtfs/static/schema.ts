@@ -119,7 +119,7 @@ export interface ArtifactManifestV2 {
     /** Present when a band is split by agency: the only agencies whose trips it holds. */
     agencyRefs?: TransitRef[] })[];
   /** Operators with dated service added from published timetables, independently of 511. */
-  calendarSupplement?: ServiceWindow & { operators: string[] };
+  calendarSupplement?: ServiceWindow & { operators: string[]; operatorEndDates?: Record<string, string> };
   /** Validator evidence of a single-feed manifest. */
   validator?: ValidatorEvidence;
   /** Validator evidence per feed once a coverage composes several (see composeManifest). */

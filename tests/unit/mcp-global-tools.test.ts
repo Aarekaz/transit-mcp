@@ -65,6 +65,30 @@ describe('global transit MCP boundary', () => {
     expect(direct.departures[0].arrival).toMatchObject({ stopRef: args.stopRef, scheduledTime: at('09:20:00') });
   });
 
+  it('reports the winter ferry restriction on both boards and plans through the operator-specific end date', async () => {
+    const input = plannerInput();
+    input.files['agency.txt'] += 'AF,Angel Island Tiburon Ferry,https://angelislandferry.com,America/Los_Angeles\n';
+    input.files['routes.txt'] = input.files['routes.txt'].replaceAll(',A,', ',AF,');
+    input.files['calendar.txt'] = input.files['calendar.txt']!.replace('20260101,20261231', '20270101,20270401');
+    input.window = { startDate: '20270101', endDate: '20270401' };
+    const f = await fixture(false, input);
+    const calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: ['AF'], operatorEndDates: { AF: '20270331' } };
+    await new StaticArtifactStore(f.db.bucket).publish({ ...f.compiled.manifest, calendarSupplement });
+    const board = async (at: string) => (await call(f.env, 'get_departures', {
+      stopRef: ref('stop', 'A'), at,
+    })).result.structuredContent;
+    const plan = (await call(f.env, 'plan_trip', {
+      origin: { ref: ref('stop', 'A') }, destination: { ref: ref('stop', 'C') },
+      departAt: '2027-01-09T08:59:00-08:00', maxWalkMetres: 0, maxTransfers: 0,
+    })).result.structuredContent;
+    expect(plan.outcome).toBe('options_found');
+    expect(plan.attribution.at(-1).text).toMatch(/Mar 31.*campers only/);
+    expect((await board('2027-03-31T08:59:00-07:00')).attribution.at(-1).text).toMatch(/Mar 31.*campers only/);
+    expect((await board('2027-04-01T08:59:00-07:00')).attribution).toHaveLength(plan.attribution.length - 1);
+    const found = (await call(f.env, 'find_transit', { coverage: 'sfbay' })).result.structuredContent;
+    expect(found.coverages[0].scheduleReadiness.calendarSupplement).toEqual(calendarSupplement);
+  });
+
   it('identifies an unconfirmed holiday and attributes only the affected dates on a supplemented board', async () => {
     const input = plannerInput();
     input.files['agency.txt'] = input.files['agency.txt'].replace('A,Muni', 'TF,Treasure Island Ferry');
@@ -73,7 +97,7 @@ describe('global transit MCP boundary', () => {
     input.window = { startDate: '20270101', endDate: '20270108' };
     input.files['agency.txt'] += 'A,Other,https://example.org,America/Los_Angeles\n';
     const f = await fixture(false, input);
-    const calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: ['TF'] };
+    const calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: ['TF', 'AF'], operatorEndDates: { AF: '20270331' } };
     await new StaticArtifactStore(f.db.bucket).publish({ ...f.compiled.manifest, calendarSupplement });
     const board = async (day: string) => (await call(f.env, 'get_departures', {
       stopRef: ref('stop', 'A'), at: `2027-01-${day}T08:59:00-08:00`,

@@ -12,7 +12,7 @@ const pages = [
     slug: 'privacy',
     heading: 'Privacy',
     content: [/without creating an account/i, /WMATA/i, /MTA/i, /does not sell/i],
-    lastUpdated: { datetime: '2026-12-26', text: 'December 26, 2026' },
+    lastUpdated: { datetime: '2027-01-01', text: 'January 1, 2027' },
   },
   {
     slug: 'terms',

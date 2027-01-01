@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.5.0] - 2027-01-01
+
+### Added
+
+- Anonymous usage reports separate recognized MCP client software, homepage demos, tests, monitoring and unknown calls. The server discards unrecognized names and records no identifiers.
+
+### Fixed
+
+- Hold new MTA bus schedules until the operator's local effective date and reject replacements that omit today's service window.
+- Apply the reviewed Angel Island public ferry calendar with its own expiry. Keep regional refresh checks focused on current and future service.
+
 ## [6.4.1] - 2026-12-26
 
 ### Fixed

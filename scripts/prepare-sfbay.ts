@@ -33,14 +33,17 @@ if (!staged) await get(`${hash}.zip`, original);
 if (await digest(original) !== hash) throw new Error('511 archive digest mismatch');
 const today = serviceDateAtInstant(Date.now(), 'America/Los_Angeles');
 const start = shiftServiceDate(today, -1), end = shiftServiceDate(today, 12);
-let archive = original, operators = '';
-if (start <= '20270107' && end >= '20270101') {
+let archive = original, operators = '', ferry = false;
+if (start <= '20270331' && end >= '20270101') {
   const candidate = join(dir, 'january.zip');
-  const repair = Bun.spawn(['python3', 'scripts/supplement-sfbay.py', original, candidate], { stdout: 'pipe', stderr: 'inherit' });
-  operators = (await new Response(repair.stdout).text()).trim();
+  const repair = Bun.spawn(['python3', 'scripts/supplement-sfbay.py', original, candidate, start], { stdout: 'pipe', stderr: 'inherit' });
+  const output = await new Response(repair.stdout).text();
   if (await repair.exited !== 0) throw new Error('January calendar review failed');
+  const summary = JSON.parse(output) as { operators: string[]; ferry: boolean };
+  operators = summary.operators.join(',');
+  ferry = summary.ferry;
   if (operators) archive = candidate;
-  console.info('Operator timetables for Jan 1–7:', operators || 'none, using 511 directly');
+  console.info('Reviewed operator timetables:', operators || 'none, using 511 directly');
 }
 // Validate the exact bytes used for compilation. Keep the 511 digest for renewal.
 const validatedHash = operators ? await digest(archive) : hash;
@@ -62,7 +65,9 @@ await run(['bun', 'scripts/build-transit-artifact.ts', build], {
   TRANSIT_VALIDATOR_SYSTEM_ERRORS: join(report, 'system_errors.json'), TRANSIT_WINDOW_START: start,
   TRANSIT_WINDOW_END: end, TRANSIT_BAND_HOURS: '1', TRANSIT_AGENCY_GROUPS: '12',
   TRANSIT_IGNORED_FIELDS: 'trips.txt:block_id', TRANSIT_MERGE_INTO: '', TRANSIT_DERIVED_FROM_SHA256: operators ? hash : '', TRANSIT_CALENDAR_OPERATORS: operators,
+  TRANSIT_AF_WINTER: ferry ? 'true' : '',
   TRANSIT_DERIVED_REASON: 'The official 511 archive has overlapping WestCAT block times. In-seat continuations are disabled and riders transfer at the same stop.' +
-    (operators ? ' Reviewed public operator timetables for Jan 1–7, 2027: ' + operators + '. See docs/january-service.md.' : ''),
+    (operators ? ' Reviewed operator timetables for Jan 1–7, 2027: ' + operators + '. See docs/january-service.md.' : '') +
+    (ferry ? ' AF winter calendar through Mar 31 excludes the campers-only outbound and includes three published holidays.' : ''),
 });
 await run(['bun', 'scripts/check-schedule-readiness.ts', build]);

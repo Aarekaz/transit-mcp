@@ -92,7 +92,12 @@ const partitioned = await partitionSchedule(compiled, bandSeconds, {
 });
 partitioned.manifest.validator = { ...validator, ...systemErrors };
 if (calendarOperators) {
-  partitioned.manifest.calendarSupplement = { startDate: '20270101', endDate: '20270107', operators: calendarOperators.split(',') };
+  const operators = calendarOperators.split(',');
+  const ferry = process.env.TRANSIT_AF_WINTER === 'true' && operators.includes('AF');
+  partitioned.manifest.calendarSupplement = {
+    startDate: '20270101', endDate: '20270107', operators,
+    ...(ferry ? { operatorEndDates: { AF: '20270331' } } : {}),
+  };
 }
 const mergeInto = process.env.TRANSIT_MERGE_INTO;
 const base = mergeInto ? await Bun.file(join(mergeInto, 'manifest.json')).json() : null;

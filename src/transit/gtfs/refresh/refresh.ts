@@ -2,7 +2,9 @@ import type { Env } from '../../../types';
 import { getCoverageMode } from '../../../regions/manifest';
 import { canonicalJson, sha256 } from '../static/shards';
 import { archiveText, bandText, bandTextRows, buildServiceDate, rangedStopTimes, scanArchive, startBands, type ArchiveText, type EdgeSource, type FeedIdentity, type ScanResult, type TripRanges, type TripStarts } from '../static/edge-build';
-import { readZipDirectory, zipContentFingerprint, zipEntryStream } from '../static/zip';
+import { readZipDirectory, zipContentFingerprint, zipEntryStream, zipEntryText } from '../static/zip';
+import { parseGtfsCsv } from '../static/csv';
+import { parseServiceDate } from '../static/time';
 import type { ArtifactManifestV2 } from '../static/schema';
 import { StaticArtifactStore, readBoundedObject, staticVersion } from '../realtime/snapshot-store';
 import { getRealtimeSource, getRealtimeSources, publishedKinds } from '../realtime/sources';
@@ -21,6 +23,8 @@ export const BAND_SECONDS = 3 * 3600;
  * before coverages held several feeds). */
 export interface RefreshParams { coverageId: string; feedId?: string; archiveSha256: string; retrievedAt: string }
 export interface SourceState { sha256?: string; etag?: string; checkedAt: number; retrievedAt?: string; restarts?: number; content?: string;
+  /** First agency-local date in a preannounced bus timetable, retained across 304s. */
+  validFrom?: string;
   /** Whether this archive changes service near now, decided once per archive. */
   nearTerm?: { sha256: string; changes: boolean } }
 /** A failed run for the current archive is retried this many times, then left for a human. */
@@ -82,9 +86,11 @@ function edgeSource(policy: StaticSourcePolicy & { coverage: EdgeSource['coverag
 
 /** Bounded change between consecutive published versions. A legitimate publisher update
  * does not remove most stops or a date's service; a broken or truncated one does. */
-export function guardRefresh(previous: PublishedStats | null, next: PublishedStats): string[] {
+export function guardRefresh(previous: PublishedStats | null, next: PublishedStats, today?: string): string[] {
   const reasons: string[] = [];
   if (next.trips === 0 || next.stops === 0 || next.routes === 0) reasons.push('EMPTY_SCHEDULE');
+  // Overlap comparisons alone accept an entire timetable starting next week.
+  if (today && !Object.hasOwn(next.dates, today)) reasons.push(`MISSING_SERVICE_DATE:${today}`);
   if (!previous) return reasons;
   if (next.stops < previous.stops * 0.95) reasons.push(`STOPS_DROPPED:${previous.stops}->${next.stops}`);
   // WMATA adds a seventh route for temporary bus bridges. Its removal alone
@@ -191,11 +197,14 @@ export async function runRefresh(env: Env, params: RefreshParams, step: StepRunn
     const state = await readJson<SourceState>(bucket, keys.state);
     // A newer archive arrived while this one was building; its own run publishes.
     // Not while held: the source state may already name an archive the hold keeps unbuilt.
-    const holding = !!policy.holdUntil && Date.now() < Date.parse(policy.holdUntil.until);
+    const today = serviceDateAtInstant(Date.now(), policy.coverage.timezone ?? 'UTC');
+    const renewing = state?.validFrom && state.validFrom > today &&
+      (await store.current())?.manifest.sources.some(item => item.feedId === policy.feedId && (item.derivedFrom?.archiveSha256 ?? item.archiveSha256) === params.archiveSha256);
+    const holding = renewing || (!!policy.holdUntil && Date.now() < Date.parse(policy.holdUntil.until));
     if (!holding && state?.sha256 && state.sha256 !== params.archiveSha256) return { publish: false, outcome: 'superseded' as const, reasons: [] as string[] };
     const pointer = await store.pointer();
     const previous = feedStats(pointer ? await readJson<VersionStats>(bucket, keys.stats(pointer.current)) : null, policy.coverageId, policy.feedId);
-    const reasons = guardRefresh(previous, stats);
+    const reasons = guardRefresh(previous, stats, today);
     if (pointer?.current === (await staticVersion(await compose())).artifactVersion) return { publish: false, outcome: 'unchanged' as const, reasons };
     return { publish: reasons.length === 0, outcome: reasons.length ? 'rejected' as const : 'published' as const, reasons,
       baseline: await coordinatorStats(env, policy.coverageId, policy.feedId) };
@@ -366,6 +375,8 @@ export async function rollForwardSchedules(env: Env, now: number): Promise<void>
     const source = (artifact: typeof current) => artifact.manifest.sources.find(item => item.feedId === policy.feedId);
     const was = source(current), next = source(previous);
     if (!was || !next || next.sha256 === was.sha256 || Date.parse(next.retrievedAt) <= Date.parse(was.retrievedAt)) return;
+    const today = serviceDateAtInstant(now, policy.coverage.timezone ?? 'UTC');
+    if (!previous.manifest.shards.some(s => s.feedId === policy.feedId && s.window.startDate <= today && today <= s.window.endDate)) return;
     const moved = await store.rollback(pointer.current);
     console.warn(JSON.stringify({ event: 'schedule_refresh', coverage: policy.coverageId, feed: policy.feedId, outcome: moved ? 'rolled_forward' : 'roll_forward_skipped',
       from: pointer.current, to: pointer.previous, rate: stats.rate, eligible: stats.eligible }));
@@ -413,7 +424,10 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
       const holdEnd = policy.holdUntil ? Date.parse(policy.holdUntil.until) : 0, held = now < holdEnd;
       // A hold that ended since the last check makes the next check due at once.
       const holdJustEnded = !held && state.checkedAt < holdEnd;
-      if (!holdJustEnded && now - state.checkedAt < policy.checkIntervalSeconds * 1000 - 30_000) return;
+      const localDay = (instant: number) => serviceDateAtInstant(instant, policy.coverage.timezone ?? 'UTC');
+      const today = localDay(now);
+      const justEffective = state.validFrom && state.validFrom <= today && localDay(state.checkedAt) < state.validFrom;
+      if (!holdJustEnded && !justEffective && now - state.checkedAt < policy.checkIntervalSeconds * 1000 - 30_000) return;
       let next: SourceState = { ...state, checkedAt: now };
       if (held) console.info(JSON.stringify({ event: 'schedule_source_held', coverage: policy.coverageId, feed: policy.feedId, until: policy.holdUntil!.until }));
       else {
@@ -430,17 +444,22 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
           if (!response.ok) throw new Error(`source_status_${response.status}`);
           const declared = Number(response.headers.get('content-length'));
           if (Number.isFinite(declared) && declared > policy.maxArchiveBytes) throw new Error('source_too_large');
-          let hash: string, content: string | undefined;
+          let hash: string, content: string | undefined, validFrom: string | undefined;
           if (policy.stream && response.body) hash = await storeStreamedArchive(bucket, policy, response.body, declared, state.sha256);
           else {
             const bytes = new Uint8Array(await response.arrayBuffer());
             if (bytes.length > policy.maxArchiveBytes) throw new Error('source_too_large');
             content = (() => { try { return zipContentFingerprint(bytes); } catch { return undefined; } })();
+            if (policy.feedId.startsWith('mta_bus_')) {
+              const info = readZipDirectory(bytes).get('feed_info.txt');
+              if (info) validFrom = parseGtfsCsv(await zipEntryText(bytes, info))[0]?.feed_start_date;
+              if (validFrom) parseServiceDate(validFrom);
+            }
             // MTA re-zips unchanged tables about hourly: the same tables are the same archive.
             hash = state.sha256 && content && content === state.content ? state.sha256 : await sha256(bytes);
             if (hash !== state.sha256) await putAbsent(bucket, keys.archive(hash), bytes);
           }
-          next = { sha256: hash, etag: response.headers.get('etag') ?? undefined, checkedAt: now,
+          next = { sha256: hash, validFrom, etag: response.headers.get('etag') ?? undefined, checkedAt: now,
             retrievedAt: hash === state.sha256 ? state.retrievedAt : new Date(now).toISOString(),
             ...(hash === state.sha256 && state.restarts ? { restarts: state.restarts } : {}),
             ...(hash === state.sha256 && state.nearTerm ? { nearTerm: state.nearTerm } : {}), ...(content ? { content } : {}) };
@@ -453,11 +472,12 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
       const publishedArchive = publishedSource?.derivedFrom?.archiveSha256 ?? publishedSource?.archiveSha256;
       // A timetable covers a fixed window of days from when it was built. An archive the
       // publisher leaves unchanged must still be rebuilt before that window runs out.
-      const today = new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
+      const early = next.validFrom && next.validFrom > today;
       const windowEnd = published?.manifest.shards.filter(shard => shard.feedId === policy.feedId).reduce((end, shard) => shard.window.endDate > end ? shard.window.endDate : end, '');
       // While held, only the published archive is built (rewindowed as usual), even when a
       // newer one was fetched before the hold was deployed.
-      const pinned = held && publishedArchive && publishedSource ? { sha256: publishedArchive, retrievedAt: publishedSource.retrievedAt } : undefined;
+      const pinned = (held || early) && publishedArchive && publishedSource ? { sha256: publishedArchive, retrievedAt: publishedSource.retrievedAt } : undefined;
+      if (early && !pinned) return;
       const target = pinned ?? { sha256: next.sha256, retrievedAt: next.retrievedAt };
       const rewindow = publishedArchive === target.sha256 && !!windowEnd && daysBetween(today, windowEnd) < Math.ceil(policy.windowDays / 2);
       if (policy.build !== 'offline' && target.sha256 && target.retrievedAt && (publishedArchive !== target.sha256 || rewindow) &&
@@ -486,8 +506,7 @@ export async function checkStaticSources(env: Env, now: number): Promise<void> {
           // publisher's new timetable. Re-evaluate once per day near expiry.
           if (status === 'complete' && output && 'outcome' in output && output.outcome === 'rejected' &&
               !rewindow && !held && windowEnd && daysBetween(today, windowEnd) <= 2) {
-            const localDay = (instant: number) => serviceDateAtInstant(instant, policy.coverage.timezone ?? 'UTC');
-            if (localDay(Date.parse(target.retrievedAt)) < localDay(now)) await start(`${id}-retry${localDay(now)}`);
+            if (localDay(Date.parse(target.retrievedAt)) < today) await start(`${id}-retry${today}`);
           }
           // Restarts are counted in the source state, so only for the archive it names.
           if ((status === 'errored' || status === 'terminated') && !pinned && (next.restarts ?? 0) < MAX_REFRESH_RESTARTS) {

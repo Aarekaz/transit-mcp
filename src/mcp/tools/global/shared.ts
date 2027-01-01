@@ -105,16 +105,18 @@ export function scheduleNotes(data: TransitData, start: string, seconds: number,
   if (!supplement || supplement.startDate !== '20270101' || data.coverage.id !== 'sfbay') return none;
   const first = serviceDateAtInstant(Date.parse(start), 'America/Los_Angeles');
   const last = serviceDateAtInstant(Date.parse(start) + seconds * 1000 - 1, 'America/Los_Angeles');
-  if (last < supplement.startDate || first > supplement.endDate) return none;
+  if (last < supplement.startDate) return none;
   const operators = new Set(data.indexes.flatMap(index => index.routes.filter(route => routeRefs.has(route.ref))
     .map(route => parseTransitRef(route.agencyRef)?.id)));
   let unconfirmed = false;
   for (const id of supplement.operators) {
     const source = januarySchedules[id];
-    if (!source || !operators.has(id)) continue;
+    const endDate = supplement.operatorEndDates?.[id] ?? supplement.endDate;
+    if (!source || !operators.has(id) || first > endDate) continue;
     const holiday = id === 'TF' && first <= '20270101';
     unconfirmed ||= holiday;
-    attribution.push({ text: 'Jan 1–7, 2027 schedule based on the operator timetable for ' + source[0] +
+    const dates = endDate === '20270331' ? 'Jan 1–Mar 31, 2027' : 'Jan 1–7, 2027';
+    attribution.push({ text: dates + ' schedule based on the operator timetable for ' + source[0] +
       (holiday ? '. Jan 1 service is unconfirmed. Check with the operator.' : ''), url: source[1] });
   }
   return { attribution, unconfirmed };

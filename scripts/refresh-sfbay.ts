@@ -104,6 +104,13 @@ for (let n = -1; n <= 12; n++) {
   const day = shiftServiceDate(today, n);
   assert((counts.get(day) ?? 0) >= 13_000, 'Unexpected loss of regional trips on ' + day);
 }
+// These holiday Mondays fall outside the January 1–7 checks. Only enforce
+// the exact reviewed ferry version, never project it onto a later native feed.
+if (manifest.calendarSupplement?.operatorEndDates?.AF === '20270331') {
+  for (const day of ['20270101', '20270109', '20270118', '20270215', '20270328']) {
+    if (byOperator.has(day)) assert.equal(byOperator.get(day)?.get('AF'), 7, 'Public Tiburon ferry trips on ' + day);
+  }
+}
 for (const [agency, trips] of Object.entries(expected)) {
   const actual = trips.map((_, index) => {
     const perDay = byOperator.get('2027010' + (index + 1));
@@ -112,8 +119,9 @@ for (const [agency, trips] of Object.entries(expected)) {
   if (manifest.calendarSupplement?.operators.includes(agency)) {
     assert(actual.every((count, i) => count === null || count === trips[i]), 'Calendar mismatch for ' + agency);
   } else {
-    // New operator versions can change the timetable. Missing previously confirmed days need review.
-    assert(actual.every((count, i) => count === null || !trips[i] || count > 0), 'Missing January service for ' + agency + ' ' + JSON.stringify(actual));
+    // The compiler includes yesterday for overnight trips. An agency trimming
+    // past service from a new feed must not block today's regional refresh.
+    assert(actual.every((count, i) => '2027010' + (i + 1) < today || count === null || !trips[i] || count > 0), 'Missing January service for ' + agency + ' ' + JSON.stringify(actual));
   }
   if (actual.some(count => count !== null)) console.info('January 1–7', agency, JSON.stringify(actual));
 }
@@ -149,7 +157,7 @@ assert.equal(result.artifactVersion, artifactVersion);
 
 async function publicTool(name: string, args: Record<string, unknown>) {
   const res = await fetch('https://transitmcp.com/mcp', { method: 'POST', signal: AbortSignal.timeout(40_000),
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
+    headers: { 'user-agent': 'transit-schedule-probe', 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
   const raw = await res.text();

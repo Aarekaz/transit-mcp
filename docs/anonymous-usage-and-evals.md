@@ -2,14 +2,28 @@
 
 ## Usage report
 
-Preview the read-only SQL and its explicit filters without credentials or network access:
+The report counts tool calls by source. Use the first command to inspect all categories and the second to see which tools recognized MCP clients called each day. Both commands preview the SQL offline. Add `--execute` to query Cloudflare.
 
 ```sh
-bun scripts/query-anonymous-usage.ts --start 2026-10-01 --end 2026-10-08 --environment production
-bun scripts/query-anonymous-usage.ts --start 2026-10-01 --end 2026-10-08 --environment preview --exclude-client transit-prompt-evals
+bun scripts/query-anonymous-usage.ts --start 2026-12-25 --end 2027-01-01 --environment production
+bun scripts/query-anonymous-usage.ts --start 2026-12-25 --end 2027-01-01 --environment production --source client
 ```
 
-Dates are UTC, start inclusive and end exclusive, with a 31-day maximum. The environment is required and must be `production`, `preview`, `development`, or `test`. No clients are excluded by default. Repeat `--exclude-client` to exclude exact documented software categories from `src/telemetry.ts`; arbitrary client strings are not accepted. Unknown names remain `unclassified`, including synthetic traffic without an explicit recognized label.
+Each recorded tool call belongs to exactly one of the five `sources` totals. The optional `--source` filter applies to the entire report. Legacy setup events appear only in `legacyInitializeEvents`.
+
+| Source | Meaning |
+| --- | --- |
+| `client` | The call identifies its software as `ChatGPT`, `openai-mcp`, `Claude Desktop` or `claude-ai`. |
+| `demo` | An interactive example on the Transit MCP homepage. |
+| `test` | A labelled acceptance probe, prompt evaluation, test harness or conformance check. |
+| `monitor` | A labelled uptime or schedule check. Internal canaries bypass the public request counter. |
+| `unknown` | The software category is `unclassified`. This includes valid MCP calls without labels, untagged tests and other unsupported software. |
+
+Use `sources.client` to report client-labelled activity. Labels are self-reported and can be spoofed. A developer using a normal client can generate the same traffic as a rider. Do not subtract demos and tests from the total and treat the remainder as people. Never assign an unknown call to an earlier setup event. Older records stay unknown if their software labels were discarded.
+
+For a release check, set `params._meta["io.modelcontextprotocol/clientInfo"]` to `{"name":"transit-mcp-probe","version":"1.0.0"}`. For clients that omit per-call metadata, send the exact `User-Agent: transit-mcp-probe` marker. Recognized test and monitor markers take precedence over a client claim. The Worker never stores a raw user-agent string or derives an external client from one.
+
+Dates are UTC, start inclusive and end exclusive, with a 31-day maximum. Select `production`, `preview`, `development` or `test` explicitly. No clients are excluded by default. Repeat `--exclude-client` to exclude specific [allowlisted software categories](../src/telemetry.ts).
 
 Only `--execute` makes a request. It requires `CLOUDFLARE_ACCOUNT_ID` and a least-privilege `CLOUDFLARE_API_TOKEN` with Account Analytics Read access in the environment. Never put tokens in command arguments. The script submits a fixed `SELECT` to Cloudflare's account Analytics Engine endpoint; it does not use Wrangler or perform mutations. Errors suppress raw provider content and credentials. Check the dates, environment and credentials locally if a run fails. No production query is required for tests.
 

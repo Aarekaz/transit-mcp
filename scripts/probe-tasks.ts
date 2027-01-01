@@ -34,7 +34,9 @@ async function listen(taskId: string) {
 
 let stage = 'server/discover';
 try {
-  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base)));
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), {
+    requestInit: { headers: { 'user-agent': 'transit-tasks-probe' } },
+  }));
   if (!client.getServerCapabilities()?.extensions?.[TASKS_EXTENSION_ID]) throw new Error();
   stage = 'tools/list';
   await client.listTools();

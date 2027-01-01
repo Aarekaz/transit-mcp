@@ -8,7 +8,6 @@ export interface TelemetryInput extends Record<string, unknown> {
   mcpMethod?: unknown;
   mcpName?: unknown;
   clientName?: unknown;
-  sessionId?: unknown;
   alias?: unknown;
   upstream?: unknown;
   durationMs?: unknown;
@@ -50,7 +49,31 @@ export const TELEMETRY_TOOLS = [
   'get_station_transfers', 'get_incidents', 'get_elevator_incidents', 'get_route_info',
   'get_train_positions', 'get_bus_predictions', 'get_bus_routes', 'get_bus_stops', 'get_bus_positions',
 ] as const;
-export const TELEMETRY_CLIENTS = ['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai', 'transit-prompt-evals', 'transit-homepage'] as const;
+// A category is a claim by software on this one request. Never join a legacy
+// initialize to later calls or infer a person from an unlabelled request.
+export const TELEMETRY_SOURCES = {
+  client: ['ChatGPT', 'openai-mcp', 'Claude Desktop', 'claude-ai'],
+  demo: ['transit-homepage'],
+  test: ['transit-prompt-evals', 'transit-mcp-probe', 'transit-tasks-probe', 'metro-mcp-workerd-tests',
+    'conformance-client', 'conformance-test-client'],
+  monitor: ['transit-mcp-uptime', 'transit-schedule-probe', 'transit-canary'],
+} as const;
+export const TELEMETRY_CLIENTS = Object.values(TELEMETRY_SOURCES).flat();
+const probeNames = [...TELEMETRY_SOURCES.test, ...TELEMETRY_SOURCES.monitor];
+export function usageSource(client: string): keyof typeof TELEMETRY_SOURCES | 'unknown' {
+  for (const source of Object.keys(TELEMETRY_SOURCES) as (keyof typeof TELEMETRY_SOURCES)[]) {
+    if (TELEMETRY_SOURCES[source].some(name => name === client)) return source;
+  }
+  return 'unknown';
+}
+
+/** Explicit automation markers take precedence over any client claim, even
+ * when a probe negotiates legacy MCP and stops sending clientInfo. */
+export function telemetryClient(name: unknown, agent: string | null): string | undefined {
+  const marker = probeNames.find(probe => probe === agent);
+  if (marker) return marker;
+  return name === undefined ? undefined : telemetryCategory(name, TELEMETRY_CLIENTS);
+}
 export const TELEMETRY_ENVIRONMENTS = ['production', 'preview', 'development', 'test'] as const;
 export function telemetryCategory(value: unknown, allowed: readonly string[]): string {
   return typeof value === 'string' && allowed.includes(value) ? value : 'unclassified';
